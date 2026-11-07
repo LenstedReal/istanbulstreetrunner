@@ -85,6 +85,40 @@ def test_transfer_code(client):
     assert client.post("/api/v2/auth/transfer", json={"code": code}).status_code == 404
 
 
+def test_recovery_code(client, raw_db):
+    """2.0.3: a permanent code the player writes down; it brings the account back after the
+    game was uninstalled or the phone is gone, any number of times, until a new one is made."""
+    assert client.get("/api/v2/meta").json()["features"]["recovery"] is True
+    token, player = v2_player(client, "Kurtarılan")
+    assert client.get("/api/v2/me/recovery-code").status_code == 401
+    assert client.get("/api/v2/me/recovery-code", headers=auth(token)).json()["exists"] is False
+    code = client.post("/api/v2/me/recovery-code", headers=auth(token)).json()["code"]
+    assert len(code.replace("-", "")) == 16
+    status = client.get("/api/v2/me/recovery-code", headers=auth(token)).json()
+    assert status["exists"] is True and status["created_at"]
+    # Only a hash is stored on the server.
+    rec = raw_db.recovery_codes.find_one({"player_id": player["id"]})
+    assert rec and code.replace("-", "") not in str(rec)
+    # It does not expire and works more than once (typed in lower case, with spaces).
+    for _ in range(2):
+        r = client.post("/api/v2/auth/recover", json={"code": code.lower().replace("-", " ")})
+        assert r.status_code == 200, r.text
+        assert r.json()["player"]["id"] == player["id"]
+        assert client.get("/api/v2/me", headers=auth(r.json()["token"])).json()["nickname"] == "Kurtarılan"
+    # Recovery and transfer codes are separate.
+    assert client.post("/api/v2/auth/transfer", json={"code": code}).status_code == 404
+    assert client.post("/api/v2/auth/recover", json={"code": "ABCD-EFGH-JKLM"}).status_code == 404
+    # A new code replaces the old one.
+    new = client.post("/api/v2/me/recovery-code", headers=auth(token)).json()["code"]
+    assert new != code
+    assert client.post("/api/v2/auth/recover", json={"code": code}).status_code == 404
+    assert client.post("/api/v2/auth/recover", json={"code": new}).status_code == 200
+    # Deleting the account deletes the code.
+    assert client.delete("/api/v2/me", headers=auth(token)).json() == {"ok": True}
+    assert raw_db.recovery_codes.count_documents({"player_id": player["id"]}) == 0
+    assert client.post("/api/v2/auth/recover", json={"code": new}).status_code == 404
+
+
 def test_run_accepted_and_idempotent(client, raw_db):
     token, _ = v2_player(client)
     run, body, res = play(client, raw_db, token, score=1700, coins=200, distance=1500, seconds=60, revives=1)

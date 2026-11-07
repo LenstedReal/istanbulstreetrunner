@@ -121,6 +121,16 @@ export interface GrantOut {
   already: boolean;
 }
 
+export interface RecoveryStatusOut {
+  exists: boolean;
+  created_at: string | null;
+}
+
+export interface RecoveryCodeOut {
+  code: string;
+  created_at: string;
+}
+
 export interface MetaOut {
   api: number;
   features: Record<string, boolean>;
@@ -233,10 +243,13 @@ export const api = {
   claim: (playerId: string, friendCode: string) =>
     request<AuthOut>("/v2/auth/claim", { method: "POST", ...json({ player_id: playerId, friend_code: friendCode }) }, { auth: false }),
   transfer: (code: string) => request<AuthOut>("/v2/auth/transfer", { method: "POST", ...json({ code }) }, { auth: false }),
+  recover: (code: string) => request<AuthOut>("/v2/auth/recover", { method: "POST", ...json({ code }) }, { auth: false }),
   me: () => request<MeOut>("/v2/me"),
   rename: (nickname: string) => request<MeOut>("/v2/me", { method: "PATCH", ...json({ nickname }) }),
   deleteMe: () => request<{ ok: boolean }>("/v2/me", { method: "DELETE" }, { retries: 1 }),
   transferCode: () => request<{ code: string; expires_at: string }>("/v2/me/transfer-code", { method: "POST" }),
+  recoveryStatus: () => request<RecoveryStatusOut>("/v2/me/recovery-code"),
+  makeRecoveryCode: () => request<RecoveryCodeOut>("/v2/me/recovery-code", { method: "POST" }),
   startRun: (clientVersion: string, district: string | null) =>
     request<RunStartOut>("/v2/runs", { method: "POST", ...json({ client_version: clientVersion, district }) }),
   finishRun: (runId: string, body: RunFinishBody) =>

@@ -39,7 +39,7 @@ def find(db, code: str):
 def delete_cascade(db, doc) -> None:
     pid = str(doc["_id"])
     db.friendships.delete_many({"$or": [{"player_id": pid}, {"friend_id": pid}]})
-    for coll in ("credentials", "runs", "presence", "transfer_codes", "saves", "missions", "ledger"):
+    for coll in ("credentials", "runs", "presence", "transfer_codes", "recovery_codes", "saves", "missions", "ledger"):
         db[coll].delete_many({"player_id": pid})
     db.blocks.delete_many({"$or": [{"player_id": pid}, {"blocked_id": pid}]})
     db.reports.delete_many({"$or": [{"target_id": pid}, {"reporter_id": pid}]})

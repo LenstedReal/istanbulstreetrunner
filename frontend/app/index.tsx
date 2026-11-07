@@ -2,7 +2,7 @@ import { ExpoWebGLRenderingContext, GLView } from "expo-gl";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text, TextInput, View, type GestureResponderEvent } from "react-native";
+import { Platform, Share, StyleSheet, Text, TextInput, View, type GestureResponderEvent } from "react-native";
 
 import { ads } from "@/src/ads/ads";
 import { audio } from "@/src/audio";
@@ -31,6 +31,7 @@ import { probeCaps } from "@/src/game/render/pipeline";
 import { fmt, t, useT } from "@/src/i18n";
 import { MAX_REVIVES, reviveCost, useProfile, type RunSession } from "@/src/profile";
 import { GOALS, goalMet, levelOf } from "@/src/progress";
+import { codeKind, formatCode } from "@/src/recovery";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
@@ -76,6 +77,8 @@ export default function GameScreen() {
   const [toast, setToast] = useState<{ text: string; icon: "bulb" | "boat" | "warning" | "flag" } | null>(null);
   const [transferCode, setTransferCode] = useState("");
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [redeemBusy, setRedeemBusy] = useState(false);
+  const [restoreOpen, setRestoreOpen] = useState(false);
 
   const engineRef = useRef<RunnerEngine | null>(null);
   const modeRef = useRef<Mode>("menu");
@@ -474,16 +477,35 @@ export default function GameScreen() {
 
   const missionsReady = (profile.missions?.missions ?? []).filter((m) => !m.claimed && m.progress >= m.target).length;
 
+  /** Conflict sheet and "get your account back": a recovery code or a transfer code. */
   const redeem = async () => {
+    if (redeemBusy) return;
+    setRedeemBusy(true);
     setConflictMsg(null);
     try {
-      await profile.redeemTransferCode(transferCode);
+      const out = await profile.redeemCode(transferCode);
       setTransferCode("");
-      setConflictMsg(t("account.transferDone"));
+      setConflictMsg(t("recovery.restored", { name: out.nickname }));
     } catch (e) {
-      setConflictMsg(e instanceof Error ? e.message : t("common.error"));
+      setConflictMsg(e instanceof Error && e.message ? e.message : t("common.error"));
+    } finally {
+      setRedeemBusy(false);
     }
   };
+
+  const closeRestore = () => {
+    setRestoreOpen(false);
+    setTransferCode("");
+    setConflictMsg(null);
+  };
+
+  const shareRecoveryCode = () => {
+    const code = profile.recoveryCode;
+    if (code) Share.share({ message: t("recovery.shareText", { code }) }).catch(() => undefined);
+  };
+
+  // A brand-new player (nothing played yet) may have played before: offer the code entry on the menu.
+  const canRestore = profile.account === "online" && profile.bestScore === 0;
 
   return (
     <View style={styles.root} testID="game-screen">
@@ -512,6 +534,7 @@ export default function GameScreen() {
           onShop={() => openRoute("/shop")}
           onMissions={() => openRoute("/missions")}
           onRetryConnect={() => void profile.retryConnect()}
+          onRestore={canRestore ? () => setRestoreOpen(true) : undefined}
         />
       ) : null}
 
@@ -558,6 +581,9 @@ export default function GameScreen() {
           goalDone={levelInfo.goalDone}
           rateAsk={profile.rateAsk}
           onRate={(answer) => void profile.answerRate(answer)}
+          recoveryCode={profile.recoveryAsk ? profile.recoveryCode : null}
+          onRecovery={(answer) => void profile.answerRecovery(answer)}
+          onShareCode={shareRecoveryCode}
           onRetry={startRun}
           onHome={goHome}
         />
@@ -569,18 +595,48 @@ export default function GameScreen() {
           <TextInput
             testID="conflict-code-input"
             value={transferCode}
-            onChangeText={(v) => setTransferCode(v.toUpperCase())}
+            onChangeText={(v) => setTransferCode(formatCode(v))}
             placeholder={t("account.codePlaceholder")}
             placeholderTextColor={colors.muted}
             autoCapitalize="characters"
             autoCorrect={false}
-            maxLength={14}
+            maxLength={19}
             style={styles.input}
           />
           {conflictMsg ? <Text style={styles.msg}>{conflictMsg}</Text> : null}
-          <ChunkyButton testID="conflict-use-code" label={t("account.useCode")} icon="swap-horizontal" variant="secondary" disabled={transferCode.replace(/[^A-Z0-9]/g, "").length < 12} onPress={redeem} />
+          <ChunkyButton testID="conflict-use-code" label={t("account.useCode")} icon="swap-horizontal" variant="secondary" disabled={redeemBusy || !codeKind(transferCode)} onPress={redeem} />
           <SheetActions>
             <ChunkyButton testID="conflict-new-profile" label={t("account.newProfile")} icon="person-add" variant="neutral" onPress={() => void profile.resolveConflictNewProfile()} style={styles.flex} />
+          </SheetActions>
+        </Sheet>
+      ) : null}
+
+      {mode === "menu" && introDone && restoreOpen && profile.account === "online" ? (
+        <Sheet title={t("recovery.restoreTitle")} testID="restore-sheet">
+          <Text style={styles.body}>{t("recovery.restoreBody")}</Text>
+          <TextInput
+            testID="restore-code-input"
+            value={transferCode}
+            onChangeText={(v) => setTransferCode(formatCode(v))}
+            placeholder={t("account.codePlaceholder")}
+            placeholderTextColor={colors.muted}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={19}
+            style={styles.input}
+          />
+          {conflictMsg ? <Text style={styles.msg}>{conflictMsg}</Text> : null}
+          <SheetActions>
+            <ChunkyButton testID="restore-close" label={t("common.close")} variant="neutral" onPress={closeRestore} style={styles.flex} />
+            <ChunkyButton
+              testID="restore-confirm"
+              label={t("recovery.restoreButton")}
+              icon="arrow-undo"
+              variant="secondary"
+              disabled={redeemBusy || !codeKind(transferCode)}
+              onPress={redeem}
+              style={styles.flex}
+            />
           </SheetActions>
         </Sheet>
       ) : null}

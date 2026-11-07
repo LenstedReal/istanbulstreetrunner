@@ -255,6 +255,42 @@ async def create_transfer_code(db, player_id: str) -> tuple[str, datetime]:
     return code, expires
 
 
+async def recovery_status(db, player_id: str) -> Optional[dict]:
+    return await db.recovery_codes.find_one({"player_id": player_id}, {"created_at": 1})
+
+
+async def set_recovery_code(db, player_id: str) -> tuple[str, datetime]:
+    """A new permanent recovery code for this player; the previous one stops working.
+    Only its hash is stored: the code itself lives on the player's phone and in their notes."""
+    for _ in range(5):
+        code = security.new_recovery_code()
+        t = now()
+        try:
+            await db.recovery_codes.update_one(
+                {"player_id": player_id},
+                {"$set": {"code_hash": security.hash_secret(security.normalize_code(code)), "created_at": t}, "$unset": {"last_used_at": ""}},
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            continue  # a concurrent first request created the document: update it on the next try
+        return code, t
+    raise HTTPException(503, "Kurtarma kodu üretilemedi, tekrar dene")
+
+
+async def redeem_recovery_code(db, code: str) -> dict:
+    """The recovery code never expires and can be used again (a lost phone, later another one)."""
+    norm = security.normalize_code(code)
+    if len(norm) != security.RECOVERY_CODE_LEN:
+        raise HTTPException(404, "Kod geçersiz")
+    rec = await db.recovery_codes.find_one_and_update({"code_hash": security.hash_secret(norm)}, {"$set": {"last_used_at": now()}})
+    if not rec:
+        raise HTTPException(404, "Kod geçersiz")
+    player = await find_player(db, rec["player_id"])
+    if not player:
+        raise HTTPException(404, "Hesap bulunamadı")
+    return player
+
+
 async def redeem_transfer_code(db, code: str) -> dict:
     doc = await db.transfer_codes.find_one_and_update(
         {"code_hash": security.hash_secret(security.normalize_code(code)), "used": False, "expire_at": {"$gt": now()}},
@@ -569,6 +605,7 @@ async def delete_player(db, doc: dict) -> None:
     await db.blocks.delete_many({"$or": [{"player_id": pid}, {"blocked_id": pid}]})
     await db.presence.delete_many({"player_id": pid})
     await db.transfer_codes.delete_many({"player_id": pid})
+    await db.recovery_codes.delete_many({"player_id": pid})
     await db.saves.delete_many({"player_id": pid})
     await db.missions.delete_many({"player_id": pid})
     await db.ledger.delete_many({"player_id": pid})

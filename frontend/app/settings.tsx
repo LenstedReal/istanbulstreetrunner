@@ -2,7 +2,7 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, Share, Switch, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -14,6 +14,7 @@ import { effectiveQuality, QUALITY_ORDER, type QualityPref } from "@/src/game/qu
 import { upper, useLang, useT } from "@/src/i18n";
 import { APP_VERSION, useProfile } from "@/src/profile";
 import { openStorePage } from "@/src/rating";
+import { codeKind, formatCode } from "@/src/recovery";
 import Purchases, { configureRevenueCat, isPremium, loadMonthlyPackage, premiumExpiry } from "@/src/subscription";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
@@ -52,6 +53,7 @@ export default function SettingsScreen() {
   const [accountBusy, setAccountBusy] = useState(false);
   const [code, setCode] = useState<string | null>(null);
   const [redeemCode, setRedeemCode] = useState("");
+  const [confirmRenew, setConfirmRenew] = useState(false);
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
   const [subscriptionMsg, setSubscriptionMsg] = useState<string | null>(null);
   /** undefined: still loading; null: Google Play has no product for this install; string: the price. */
@@ -178,9 +180,32 @@ export default function SettingsScreen() {
     setAccountBusy(true);
     setAccountMsg(null);
     try {
-      await profile.redeemTransferCode(redeemCode);
+      const out = await profile.redeemCode(redeemCode);
       setRedeemCode("");
-      setAccountMsg(t("account.transferDone"));
+      setAccountMsg(out.kind === "recovery" ? t("recovery.restored", { name: out.nickname }) : t("account.transferDone"));
+    } catch (e) {
+      setAccountMsg(errorText(e));
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const shareRecoveryCode = () => {
+    const c = profile.recoveryCode;
+    if (c) Share.share({ message: t("recovery.shareText", { code: c }) }).catch(() => undefined);
+  };
+
+  /** First tap asks, second tap makes the new code (the old one stops working). */
+  const renewRecovery = async () => {
+    if (!confirmRenew) {
+      setConfirmRenew(true);
+      return;
+    }
+    setAccountBusy(true);
+    setAccountMsg(null);
+    try {
+      await profile.renewRecoveryCode();
+      setConfirmRenew(false);
     } catch (e) {
       setAccountMsg(errorText(e));
     } finally {
@@ -220,6 +245,7 @@ export default function SettingsScreen() {
               ? t("account.conflictTitle")
               : t("account.offlineState");
   const online = profile.account === "online";
+  const recoveryNoted = profile.playerId !== null && profile.recoveryNag.noted === profile.playerId;
   const g = profile.graphics;
   const qualityName = (q: QualityPref) => (q === "auto" ? t("settings.qualityAuto") : t(`settings.quality.${q}`));
   const priceReady = typeof price === "string";
@@ -278,6 +304,46 @@ export default function SettingsScreen() {
             </Text>
           ) : null}
           <View style={styles.divider} />
+          <Text style={styles.rowTitle}>{t("recovery.settingsTitle")}</Text>
+          <Text style={styles.help}>{t("recovery.settingsHelp")}</Text>
+          {profile.recoveryCode ? (
+            <View style={styles.codeCard} testID="settings-recovery-code">
+              <Text style={styles.bigCode} selectable>
+                {profile.recoveryCode}
+              </Text>
+              <View style={styles.inlineRow}>
+                <ChunkyButton testID="settings-recovery-share" label={t("recovery.share")} icon="share-social" variant="neutral" onPress={shareRecoveryCode} style={styles.flex} />
+                <ChunkyButton
+                  testID="settings-recovery-noted"
+                  label={recoveryNoted ? t("recovery.notedDone") : t("recovery.noted")}
+                  icon="checkmark"
+                  variant="secondary"
+                  disabled={recoveryNoted}
+                  onPress={() => void profile.answerRecovery("noted")}
+                  style={styles.flex}
+                />
+              </View>
+            </View>
+          ) : online && profile.recoveryExists ? (
+            <Text style={styles.help} testID="settings-recovery-elsewhere">
+              {t("recovery.elsewhere")}
+            </Text>
+          ) : online ? (
+            <ChunkyButton testID="settings-recovery-make" label={t("recovery.make")} icon="shield-checkmark" variant="secondary" disabled={accountBusy} onPress={() => void profile.ensureRecovery()} />
+          ) : (
+            <Text style={styles.help}>{profile.account === "legacy" ? t("account.needServer") : t("account.needOnline")}</Text>
+          )}
+          {online && profile.recoveryExists ? (
+            <ChunkyButton
+              testID="settings-recovery-renew"
+              label={confirmRenew ? t("recovery.renewConfirm") : t("recovery.renew")}
+              icon="refresh"
+              variant="neutral"
+              disabled={accountBusy}
+              onPress={renewRecovery}
+            />
+          ) : null}
+          <View style={styles.divider} />
           <Text style={styles.rowTitle}>{t("account.transferTitle")}</Text>
           <Text style={styles.help}>{t("account.transferHelp")}</Text>
           {code ? (
@@ -293,26 +359,19 @@ export default function SettingsScreen() {
               {!online ? <Text style={styles.help}>{profile.account === "legacy" ? t("account.needServer") : t("account.needOnline")}</Text> : null}
             </>
           )}
-          <View style={styles.inlineRow}>
-            <TextInput
-              testID="settings-redeem-input"
-              value={redeemCode}
-              onChangeText={(v) => setRedeemCode(v.toUpperCase())}
-              placeholder={t("account.codePlaceholder")}
-              placeholderTextColor={colors.muted}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={14}
-              style={[styles.input, styles.flex]}
-            />
-            <ChunkyButton
-              testID="settings-redeem-button"
-              label={t("account.enterCode")}
-              variant="neutral"
-              disabled={accountBusy || redeemCode.replace(/[^A-Z0-9]/g, "").length < 12}
-              onPress={redeem}
-            />
-          </View>
+          <Text style={styles.help}>{t("account.enterHelp")}</Text>
+          <TextInput
+            testID="settings-redeem-input"
+            value={redeemCode}
+            onChangeText={(v) => setRedeemCode(formatCode(v))}
+            placeholder={t("account.codePlaceholder")}
+            placeholderTextColor={colors.muted}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={19}
+            style={styles.input}
+          />
+          <ChunkyButton testID="settings-redeem-button" label={t("account.enterCode")} icon="arrow-undo" variant="neutral" disabled={accountBusy || !codeKind(redeemCode)} onPress={redeem} />
           {accountMsg ? (
             <Text style={styles.msg} testID="settings-account-message">
               {accountMsg}

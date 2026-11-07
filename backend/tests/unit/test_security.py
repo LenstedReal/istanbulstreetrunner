@@ -30,6 +30,14 @@ def test_codes():
     assert security.normalize_code(t.lower()) == t.replace("-", "")
 
 
+def test_recovery_code():
+    r = security.new_recovery_code()
+    assert re.fullmatch(r"[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}", r)
+    assert len(security.normalize_code(r)) == security.RECOVERY_CODE_LEN == 16
+    assert security.normalize_code(r.lower().replace("-", " ")) == r.replace("-", "")
+    assert security.new_recovery_code() != r
+
+
 def test_parse_bearer():
     assert security.parse_bearer("Bearer abc") == "abc"
     assert security.parse_bearer("bearer  abc ") == "abc"

@@ -16,6 +16,8 @@ LIMITS: dict[str, tuple[int, float]] = {
     "claim": (10, 3600.0),
     "transfer": (10, 3600.0),
     "transfer_code": (5, 3600.0),
+    "recover": (10, 3600.0),
+    "recovery_code": (5, 3600.0),
     "friend_add": (30, 3600.0),
     "run_start": (120, 3600.0),
     "run_finish": (120, 3600.0),

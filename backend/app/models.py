@@ -149,6 +149,16 @@ class TransferCodeOut(BaseModel):
     expires_at: datetime
 
 
+class RecoveryCodeOut(BaseModel):
+    code: str
+    created_at: datetime
+
+
+class RecoveryStatusOut(BaseModel):
+    exists: bool
+    created_at: Optional[datetime] = None
+
+
 class WelcomeIn(BaseModel):
     local_granted: bool = False
 

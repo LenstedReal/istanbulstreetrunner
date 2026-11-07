@@ -21,6 +21,8 @@ from .models import (
     MissionsOut,
     NicknameIn,
     PublicPlayer,
+    RecoveryCodeOut,
+    RecoveryStatusOut,
     ReportIn,
     RunFinishIn,
     RunFinishOut,
@@ -61,7 +63,7 @@ def _missions_out(doc: dict) -> MissionsOut:
 # ----------------------------------------------------------------- meta & auth
 @router.get("/meta", response_model=MetaOut)
 async def meta(request: Request):
-    return MetaOut(api=2, features={"presence": _presence(request), "missions": True, "save": True, "transfer": True, "reports": True})
+    return MetaOut(api=2, features={"presence": _presence(request), "missions": True, "save": True, "transfer": True, "reports": True, "recovery": True})
 
 
 @router.post("/players", response_model=AuthOut)
@@ -93,6 +95,19 @@ async def transfer(body: TransferIn, request: Request):
     await services.ensure_public_id(db, doc)
     token = await services.issue_token(db, str(doc["_id"]), "transfer")
     await services.audit(db, "transfer", player_id=str(doc["_id"]), ip_hash=security.hash_secret(ip)[:16])
+    return AuthOut(token=token, player=services.me_out(doc, rank=await services.rank_of(db, doc)))
+
+
+@router.post("/auth/recover", response_model=AuthOut)
+async def recover(body: TransferIn, request: Request):
+    """Sign in with the permanent recovery code (game reinstalled, phone lost or changed)."""
+    ip = client_ip(request)
+    limit(request, "recover", ip)
+    db = get_db(request)
+    doc = await services.redeem_recovery_code(db, body.code)
+    await services.ensure_public_id(db, doc)
+    token = await services.issue_token(db, str(doc["_id"]), "recover")
+    await services.audit(db, "recover", player_id=str(doc["_id"]), ip_hash=security.hash_secret(ip)[:16])
     return AuthOut(token=token, player=services.me_out(doc, rank=await services.rank_of(db, doc)))
 
 
@@ -128,6 +143,26 @@ async def transfer_code(request: Request):
     limit(request, "transfer_code", pid)
     code, expires = await services.create_transfer_code(get_db(request), pid)
     return TransferCodeOut(code=code, expires_at=expires)
+
+
+@router.get("/me/recovery-code", response_model=RecoveryStatusOut)
+async def recovery_status(request: Request):
+    """Whether this account has a recovery code (only its hash exists on the server)."""
+    doc = await require_player(request)
+    rec = await services.recovery_status(get_db(request), str(doc["_id"]))
+    return RecoveryStatusOut(exists=rec is not None, created_at=services.aware(rec.get("created_at")) if rec else None)
+
+
+@router.post("/me/recovery-code", response_model=RecoveryCodeOut)
+async def recovery_code(request: Request):
+    """A new permanent recovery code; the previous one stops working."""
+    doc = await require_player(request)
+    pid = str(doc["_id"])
+    limit(request, "recovery_code", pid)
+    db = get_db(request)
+    code, created = await services.set_recovery_code(db, pid)
+    await services.audit(db, "recovery_code", player_id=pid)
+    return RecoveryCodeOut(code=code, created_at=created)
 
 
 # ----------------------------------------------------------------- runs

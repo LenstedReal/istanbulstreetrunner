@@ -285,3 +285,19 @@ Bu ortamda **çalıştırılan** testler:
 - **Kayıp hesap kurtarma (yönetici)**: `POST /api/v2/admin/transfer-code` (yalnız `ADMIN_SECRET` tanımlıyken, `X-Admin-Secret` başlığıyla). Oyun silinip yeniden kurulduğunda ya da telefon kaybolduğunda eski cihaz aktarma kodu üretemez; bu uç, oyuncuyu arkadaş koduyla ya da takma adıyla bulup 24 saat geçerli, tek kullanımlık bir aktarma kodu üretir. Kod oyunda Ayarlar → Hesap aktarma → "Kodu gir" ile girilir; takma ad, skorlar, arkadaşlar ve bulut kayıt yeni kuruluma geçer. Hiçbir veri silinmez ya da değişmez. Örnek: `curl -X POST https://istanbulstreetrunner-api.onrender.com/api/v2/admin/transfer-code -H "X-Admin-Secret: $ADMIN_SECRET" -H "Content-Type: application/json" -d '{"nickname":"Takma Ad"}'`.
 - **Bilerek yapılmayan**: Play'in "DEX kodu optimizasyonu" uyarısı (R8 küçültme) Şubat 2027'ye kadar süre veriyor; cihazda test etmeden açmak reklam/abonelik kütüphanelerini bozabileceği için ayrı bir sürüme bırakıldı.
 
+---
+
+## 17. Sürüm 2.0.3 (8): kalıcı kurtarma kodu
+
+| | |
+|---|---|
+| Sürüm | **2.0.3**, versionCode **8** (önceki: 2.0.2 / 7) |
+| Neden | Oyunu silen oyuncu hesabını kaybediyordu: hesap telefondaki oturum anahtarına bağlıydı, aktarma kodu ise eski telefonda üretilip 24 saat içinde kullanılmalıydı. Geliştiricinin kendi hesabı bu yüzden kayboldu ve yönetici aracıyla (§16) geri getirildi. Aynı şey oyuncuların başına gelmesin diye kalıcı bir kurtarma yolu eklendi. |
+
+- **Kurtarma kodu**: her çevrimiçi hesap için 16 karakterlik (80 bit), süresi dolmayan kod (`XXXX-XXXX-XXXX-XXXX`). Sunucuda yalnızca SHA-256 özeti tutulur (`recovery_codes`); telefonda güvenli depoda (SecureStore) durur, Android yedeğine girmez. Kod birden çok kez kullanılabilir; "Yeni kod oluştur" eskisini geçersiz kılar. Hesap silinince kod da silinir (oyun içi silme, yönetici silme ve arşivi, `admin_tools.py`).
+- **Sunucu uçları**: `GET/POST /api/v2/me/recovery-code`, `POST /api/v2/auth/recover`; `meta.features.recovery`. Hız sınırı: kod üretme 5/saat/oyuncu, kodla giriş 10/saat/IP. Eski sürüm (2.0.2) bu uçları kullanmaz, etkilenmez.
+- **Hatırlatma**: 2. koşudan sonra sonuç ekranında "Hesabını güvene al" kartı: kod, Paylaş, Not ettim, Sonra hatırlat. "Sonra" 5 koşu sonra yeniden sorar, üçüncü "Sonra"dan sonra 20 koşuda bir. "Not ettim" denince o hesap için bir daha sormaz. Kart çıktığında "Oyunu değerlendir" sorusu sonraki ekrana kalır.
+- **Ayarlar → Hesap**: kurtarma kodu kartı (kod, Paylaş, Not ettim, Yeni kod oluştur). Kod başka telefonda oluşturulduysa burada gösterilemez (sunucuda yalnızca özeti var); bu durumda açıklama ve yenileme seçeneği çıkar.
+- **Kodu gir**: Ayarlar'daki alan, "Hesap başka cihazda" ekranı ve yeni kurulumda ana menüdeki "Daha önce oynadın mı? Hesabını geri al" bağlantısı hem 12 karakterlik aktarma kodunu hem 16 karakterlik kurtarma kodunu kabul eder; yazarken kendiliğinden `XXXX-` biçimine girer. Bu telefonda o ana kadar toplananlar hesaba eklenir (bulut kaydı birleştirmesi, değişmedi).
+- **Gizlilik politikası ve hesap silme sayfası** kurtarma koduna göre güncellendi (7 Kasım 2026); `docs/` yeniden üretildi.
+- **Testler**: sunucu API testi (üretme, yalnız özet saklama, iki kez kullanma, aktarma kodundan ayrı olması, yenileme, hesapla birlikte silinme), sunucu birim testi (kod biçimi), oyun birim testi `tests/recovery.test.ts` (kod türü, biçim, telefondaki kaydın hesaba bağlı olması, hatırlatma kuralları). Bu ortamda sunucu testleri çalıştırılamadı (MongoDB ve Python paketleri yok); GitHub Actions'taki "Backend tests" çalıştırır. Oyun tarafı: `tsc`, lint ve 41 birim testi geçti. Gerçek cihazda denenmedi.

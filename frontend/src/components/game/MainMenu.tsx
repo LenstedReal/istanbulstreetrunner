@@ -35,6 +35,8 @@ interface Props {
   onShop: () => void;
   onMissions: () => void;
   onRetryConnect: () => void;
+  /** Shown to a brand-new player: "played before? get your account back". */
+  onRestore?: () => void;
 }
 
 export function MainMenu(p: Props) {
@@ -92,6 +94,12 @@ export function MainMenu(p: Props) {
             <Text style={styles.chipText}>
               {t("menu.offline")} · {t("menu.retry")}
             </Text>
+          </Pressable>
+        ) : null}
+        {p.onRestore ? (
+          <Pressable style={styles.chip} onPress={p.onRestore} testID="menu-restore" accessibilityRole="button">
+            <Ionicons name="arrow-undo" size={16} color={colors.onSurfaceInverse} />
+            <Text style={styles.chipText}>{t("recovery.restoreLink")}</Text>
           </Pressable>
         ) : null}
       </Animated.View>

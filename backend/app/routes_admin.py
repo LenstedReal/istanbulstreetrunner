@@ -17,7 +17,7 @@ from .deps import client_ip, get_db, limit
 
 router = APIRouter(prefix="/api/v2/admin")
 
-PLAYER_LINKED = ("friendships", "credentials", "runs", "blocks", "presence", "transfer_codes", "saves", "missions", "ledger", "reports")
+PLAYER_LINKED = ("friendships", "credentials", "runs", "blocks", "presence", "transfer_codes", "recovery_codes", "saves", "missions", "ledger", "reports")
 
 
 def _require_admin(request: Request) -> None:

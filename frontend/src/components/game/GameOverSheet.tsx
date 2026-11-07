@@ -27,11 +27,31 @@ interface Props {
   goalDone: boolean;
   rateAsk?: boolean;
   onRate?: (answer: "rate" | "later" | "never") => void;
+  /** 2.0.3: the account's recovery code, when the "write it down" card is due (it replaces the rating question). */
+  recoveryCode?: string | null;
+  onRecovery?: (answer: "noted" | "later") => void;
+  onShareCode?: () => void;
   onRetry: () => void;
   onHome: () => void;
 }
 
-export function GameOverSheet({ result, isRecord, bestScore, status, serverRecord, completed, unlocked, goalDone, rateAsk, onRate, onRetry, onHome }: Props) {
+export function GameOverSheet({
+  result,
+  isRecord,
+  bestScore,
+  status,
+  serverRecord,
+  completed,
+  unlocked,
+  goalDone,
+  rateAsk,
+  onRate,
+  recoveryCode,
+  onRecovery,
+  onShareCode,
+  onRetry,
+  onHome,
+}: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const t = useT();
@@ -92,7 +112,25 @@ export function GameOverSheet({ result, isRecord, bestScore, status, serverRecor
           </Text>
         </View>
       ) : null}
-      {rateAsk && onRate ? (
+      {recoveryCode && onRecovery ? (
+        <View style={styles.rate} testID="game-over-recovery">
+          <View style={styles.recoveryHead}>
+            <Ionicons name="shield-checkmark" size={18} color={colors.success} />
+            <Text style={styles.rateTitle}>{t("recovery.title")}</Text>
+          </View>
+          <Text style={styles.note}>{t("recovery.body")}</Text>
+          <Text style={styles.recoveryCode} selectable testID="game-over-recovery-code">
+            {recoveryCode}
+          </Text>
+          <View style={styles.rateRow}>
+            {onShareCode ? <ChunkyButton testID="recovery-share" label={t("recovery.share")} icon="share-social" variant="neutral" onPress={onShareCode} style={styles.flex} /> : null}
+            <ChunkyButton testID="recovery-noted" label={t("recovery.noted")} icon="checkmark" variant="secondary" onPress={() => onRecovery("noted")} style={styles.flex} />
+          </View>
+          <Text style={styles.rateNever} onPress={() => onRecovery("later")} testID="recovery-later">
+            {t("recovery.later")}
+          </Text>
+        </View>
+      ) : rateAsk && onRate ? (
         <View style={styles.rate} testID="game-over-rate">
           <Text style={styles.rateTitle}>{t("rate.title")}</Text>
           <Text style={styles.note}>{t("rate.body")}</Text>
@@ -154,6 +192,8 @@ const useStyles = makeStyles((colors) => ({
   rateTitle: { fontFamily: fonts.textHeavy, fontSize: 15, color: colors.onSurfaceTertiary, textAlign: "center" },
   rateRow: { flexDirection: "row", gap: spacing.sm },
   rateNever: { fontFamily: fonts.textBold, fontSize: 12, color: colors.muted, textAlign: "center", textDecorationLine: "underline" },
+  recoveryHead: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.xs },
+  recoveryCode: { fontFamily: fonts.display, fontSize: 22, letterSpacing: 1.5, color: colors.onSurfaceTertiary, textAlign: "center" },
   note: { fontFamily: fonts.text, fontSize: 12, color: colors.muted, textAlign: "center" },
   flex: { flex: 1 },
 }));

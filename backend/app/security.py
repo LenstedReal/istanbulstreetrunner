@@ -45,6 +45,15 @@ def new_transfer_code() -> str:
     return f"{raw[:4]}-{raw[4:8]}-{raw[8:]}"
 
 
+RECOVERY_CODE_LEN = 16
+
+
+def new_recovery_code() -> str:
+    """Permanent account recovery code: 16 characters (80 bits) in four groups."""
+    raw = "".join(secrets.choice(CODE_ALPHABET) for _ in range(RECOVERY_CODE_LEN))
+    return "-".join(raw[i : i + 4] for i in range(0, RECOVERY_CODE_LEN, 4))
+
+
 def normalize_code(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", (value or "").upper())
 

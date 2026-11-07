@@ -29,6 +29,9 @@ INDEXES: list[tuple[str, object, dict]] = [
     ("reports", [("target_id", 1), ("created_at", -1)], {}),
     ("transfer_codes", "code_hash", {"unique": True}),
     ("transfer_codes", "expire_at", {"expireAfterSeconds": 0}),
+    # 2.0.3: one permanent recovery code per player, stored as a hash
+    ("recovery_codes", "player_id", {"unique": True}),
+    ("recovery_codes", "code_hash", {"unique": True}),
     ("presence", "player_id", {"unique": True}),
     ("presence", "last_seen", {"expireAfterSeconds": 180}),
     ("saves", "player_id", {"unique": True}),

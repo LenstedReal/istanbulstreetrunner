@@ -17,9 +17,24 @@ import {
 } from "@/src/cloudsave";
 import { isDistrict, type DistrictId } from "@/src/game/districts";
 import { DEFAULT_GRAPHICS, parseGraphics, type GraphicsPrefs } from "@/src/game/quality/profiles";
-import { getLang, setLang, type Lang } from "@/src/i18n";
+import { getLang, setLang, t, type Lang } from "@/src/i18n";
 import { DEFAULT_PROGRESS, levelOf, parseProgress, recordLevelRun, type Progress } from "@/src/progress";
 import { afterRun, DEFAULT_RATE, finish, openStorePage, parseRate, postpone, rateDue, type RateState } from "@/src/rating";
+import {
+  codeKind,
+  DEFAULT_NAG,
+  formatCode,
+  nagAfterRun,
+  nagDue,
+  nagLater,
+  nagNoted,
+  nagRenewed,
+  packStoredCode,
+  parseNag,
+  unpackStoredCode,
+  type CodeKind,
+  type RecoveryNag,
+} from "@/src/recovery";
 import { configureRevenueCat, isPremium, linkAccount, premiumExpiry } from "@/src/subscription";
 import { storage } from "@/src/utils/storage";
 import { buy, DEFAULT_WARDROBE, equip, lookOf, parseWardrobe, type Wardrobe } from "@/src/wardrobe";
@@ -92,6 +107,11 @@ interface ProfileState {
   lastRun: { status: RunStatus; newRecord: boolean };
   waking: boolean;
   rate: RateState;
+  /** The account's permanent recovery code, when this phone knows it (2.0.3). */
+  recoveryCode: string | null;
+  /** The account has a recovery code on the server; this phone may not know it (made on another phone). */
+  recoveryExists: boolean;
+  recoveryNag: RecoveryNag;
 }
 
 interface ProfileApi extends ProfileState {
@@ -131,7 +151,15 @@ interface ProfileApi extends ProfileState {
   /** After deleteAccount: start this phone as a brand-new player (new account, new nickname). */
   startFresh: () => Promise<void>;
   createTransferCode: () => Promise<{ code: string; expires_at: string }>;
-  redeemTransferCode: (code: string) => Promise<void>;
+  /** A 12-character transfer code or a 16-character recovery code: this phone becomes that player. */
+  redeemCode: (code: string) => Promise<{ kind: CodeKind; nickname: string }>;
+  /** Makes sure the account has a recovery code and shows it when this phone can. */
+  ensureRecovery: () => Promise<void>;
+  /** A new recovery code; the previous one stops working. */
+  renewRecoveryCode: () => Promise<string>;
+  /** The "write your recovery code down" card should be shown on this result screen. */
+  recoveryAsk: boolean;
+  answerRecovery: (answer: "noted" | "later") => Promise<void>;
   resolveConflictNewProfile: () => Promise<void>;
   retryConnect: () => Promise<void>;
   /** The "rate the game" question should be shown on this result screen. */
@@ -172,9 +200,12 @@ const KEYS = {
   saveRev: "save_rev",
   pendingRuns: "pending_runs",
   rate: "rate_prompt",
+  recoveryNag: "recovery_nag",
 };
 /** SecureStore key for the bearer token (only [A-Za-z0-9._-] is allowed). */
 const TOKEN_KEY = "auth_token";
+/** SecureStore key for "playerId|recovery code" (never in AsyncStorage, which Android may back up). */
+const RECOVERY_KEY = "recovery_code";
 
 export const INTERSTITIAL_EVERY = 3;
 export const MAX_REVIVES = 5;
@@ -186,7 +217,7 @@ export const reviveCost = (revivesUsed: number) => Math.pow(2, revivesUsed);
 const SESSION_MAX_AGE_MS = 2.5 * 60 * 60 * 1000;
 /** Offline grace for an expired subscription before the phone can re-check it. */
 const AD_FREE_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
-export const APP_VERSION = Constants.expoConfig?.version ?? "2.0.2";
+export const APP_VERSION = Constants.expoConfig?.version ?? "2.0.3";
 
 const randomNickname = () => `Koşucu${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -227,6 +258,9 @@ const INITIAL: ProfileState = {
   lastRun: { status: "idle", newRecord: false },
   waking: false,
   rate: DEFAULT_RATE,
+  recoveryCode: null,
+  recoveryExists: false,
+  recoveryNag: DEFAULT_NAG,
 };
 
 const isNetworkError = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 408 || e.status >= 500);
@@ -255,14 +289,14 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       const [
         playerId, friendCode, publicId, nickname, bestScore, totalCoins, scoresRaw, haptics, tutorialSeen, sound, music, shadows,
         musicTrack, keys, playsSinceAd, songChanges, adFree, adFreeUntil, graphicsRaw, lang, onlineVisible, coinsSpent, coinsBonus,
-        progressRaw, wardrobeRaw, hintsRaw, rev, rateRaw,
+        progressRaw, wardrobeRaw, hintsRaw, rev, rateRaw, nagRaw,
       ] = await Promise.all([
         g(KEYS.playerId, null), g(KEYS.friendCode, null), g(KEYS.publicId, null), g(KEYS.nickname, ""), g(KEYS.bestScore, 0),
         g(KEYS.totalCoins, 0), g(KEYS.localScores, "[]"), g(KEYS.haptics, true), g(KEYS.tutorialSeen, false), g(KEYS.sound, true),
         g(KEYS.music, true), g(KEYS.shadows, true), g(KEYS.musicTrack, DEFAULT_TRACK), g(KEYS.keys, 0), g(KEYS.playsSinceAd, 0),
         g(KEYS.songChanges, 0), g(KEYS.adFree, false), g(KEYS.adFreeUntil, null), g(KEYS.graphics, null), g(KEYS.lang, null),
         g(KEYS.onlineVisible, true), g(KEYS.coinsSpent, 0), g(KEYS.coinsBonus, 0), g(KEYS.progress, null), g(KEYS.wardrobe, null),
-        g(KEYS.hintsSeen, "[]"), g(KEYS.saveRev, 0), g(KEYS.rate, null),
+        g(KEYS.hintsSeen, "[]"), g(KEYS.saveRev, 0), g(KEYS.rate, null), g(KEYS.recoveryNag, null),
       ]);
       let localScores: LocalScore[] = [];
       let hintsSeen: string[] = [];
@@ -313,6 +347,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         progress: parseProgress(progressRaw as string | null),
         wardrobe: parseWardrobe(wardrobeRaw as string | null),
         rate: parseRate(rateRaw as string | null),
+        recoveryNag: parseNag(nagRaw as string | null),
       });
     })();
   }, [patch]);
@@ -474,8 +509,44 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   }, [addKeys]);
 
   // ------------------------------------------------------------- account
+  /** The account whose recovery code is being looked up (one lookup per account at a time). */
+  const recoveryFor = useRef<string | null>(null);
+  /** Every online account gets a permanent recovery code. The server keeps only its hash, so the
+   * code is shown on the phone that made it (or used it); another phone only learns that one exists. */
+  const ensureRecovery = useCallback(
+    async (forPlayer?: string) => {
+      const pid = forPlayer ?? stateRef.current.playerId;
+      if (!pid || recoveryFor.current === pid || stateRef.current.account !== "online") return;
+      recoveryFor.current = pid;
+      try {
+        const known = unpackStoredCode(await storage.secureGet<string | null>(RECOVERY_KEY, null), pid);
+        if (stateRef.current.playerId !== pid) return;
+        if (known) {
+          patch({ recoveryCode: known, recoveryExists: true });
+          return;
+        }
+        const status = await api.recoveryStatus();
+        if (stateRef.current.playerId !== pid) return;
+        if (status.exists) {
+          patch({ recoveryCode: null, recoveryExists: true });
+          return;
+        }
+        const made = await api.makeRecoveryCode();
+        if (stateRef.current.playerId !== pid) return;
+        await storage.secureSet(RECOVERY_KEY, packStoredCode(pid, made.code));
+        patch({ recoveryCode: formatCode(made.code), recoveryExists: true });
+      } catch {
+        // An older server (404) or no network: tried again on the next connect or in Settings.
+      } finally {
+        if (recoveryFor.current === pid) recoveryFor.current = null;
+      }
+    },
+    [patch],
+  );
+
   const adopt = useCallback(
     async (me: MeOut, token?: string) => {
+      const switched = stateRef.current.playerId !== me.id;
       if (token) {
         setAuthToken(token);
         await storage.secureSet(TOKEN_KEY, token);
@@ -487,7 +558,15 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         storage.setItem(KEYS.nickname, me.nickname),
       ]);
       const best = Math.max(stateRef.current.bestScore, me.high_score);
-      patch({ account: "online", playerId: me.id, friendCode: me.friend_code, publicId: me.public_id, nickname: me.nickname, bestScore: best });
+      patch({
+        account: "online",
+        playerId: me.id,
+        friendCode: me.friend_code,
+        publicId: me.public_id,
+        nickname: me.nickname,
+        bestScore: best,
+        ...(switched ? { recoveryCode: null, recoveryExists: false } : {}),
+      });
       await storage.setItem(KEYS.bestScore, best);
       void linkAccount(me.id);
       await pullSave();
@@ -496,8 +575,9 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       void prefetchRun();
       if (stateRef.current.adFree && (await storage.getItem<boolean>(KEYS.welcomePending, false))) void grantWelcome();
       if (saveRev.current === 0) scheduleSave();
+      void ensureRecovery(me.id);
     },
-    [patch, pullSave, flushPending, refreshMissions, prefetchRun, grantWelcome, scheduleSave],
+    [patch, pullSave, flushPending, refreshMissions, prefetchRun, grantWelcome, scheduleSave, ensureRecovery],
   );
 
   const legacyEnsure = useCallback(async (): Promise<string | null> => {
@@ -639,15 +719,50 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     }
   }, [patch, createFresh]);
 
-  const redeemTransferCode = useCallback(
-    async (code: string) => {
-      const auth = await api.transfer(code);
+  const redeemCode = useCallback(
+    async (raw: string): Promise<{ kind: CodeKind; nickname: string }> => {
+      const kind = codeKind(raw);
+      if (!kind) throw new ApiError(400, t("recovery.badCode"));
+      const auth = kind === "recovery" ? await api.recover(raw) : await api.transfer(raw);
+      if (kind === "recovery") {
+        // The player has this code written down: keep it on the phone and do not remind them again.
+        await storage.secureSet(RECOVERY_KEY, packStoredCode(auth.player.id, raw));
+        const recoveryNag = nagNoted(stateRef.current.recoveryNag, auth.player.id);
+        patch({ recoveryNag });
+        await storage.setItem(KEYS.recoveryNag, JSON.stringify(recoveryNag));
+      }
       // The phone takes over the account: its own unsynced data is merged, not lost.
       saveRev.current = 0;
       await adopt(auth.player, auth.token);
+      return { kind, nickname: auth.player.nickname };
     },
-    [adopt],
+    [adopt, patch],
   );
+
+  const renewRecoveryCode = useCallback(async () => {
+    const pid = stateRef.current.playerId;
+    if (stateRef.current.account !== "online" || !pid) throw new ApiError(0, "offline");
+    const made = await api.makeRecoveryCode();
+    const code = formatCode(made.code);
+    await storage.secureSet(RECOVERY_KEY, packStoredCode(pid, code));
+    // A new code has to be written down again.
+    const recoveryNag = nagRenewed(stateRef.current.recoveryNag);
+    patch({ recoveryCode: code, recoveryExists: true, recoveryNag });
+    await storage.setItem(KEYS.recoveryNag, JSON.stringify(recoveryNag));
+    return code;
+  }, [patch]);
+
+  const answerRecovery = useCallback(
+    async (answer: "noted" | "later") => {
+      const s = stateRef.current;
+      const recoveryNag = answer === "noted" ? nagNoted(s.recoveryNag, s.playerId) : nagLater(s.recoveryNag);
+      patch({ recoveryNag });
+      await storage.setItem(KEYS.recoveryNag, JSON.stringify(recoveryNag));
+    },
+    [patch],
+  );
+
+  const ensureRecoveryNow = useCallback(() => ensureRecovery(), [ensureRecovery]);
 
   const createTransferCode = useCallback(async () => {
     if (stateRef.current.account !== "online") throw new ApiError(0, "offline");
@@ -666,9 +781,11 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     const nick = randomNickname();
     try {
       await storage.secureRemove(TOKEN_KEY);
+      await storage.secureRemove(RECOVERY_KEY);
       const wipe = [
         KEYS.playerId, KEYS.friendCode, KEYS.publicId, KEYS.bestScore, KEYS.totalCoins, KEYS.localScores, KEYS.keys, KEYS.coinsSpent,
         KEYS.coinsBonus, KEYS.progress, KEYS.wardrobe, KEYS.saveRev, KEYS.pendingRuns, KEYS.hintsSeen, KEYS.welcomePending, KEYS.rate,
+        KEYS.recoveryNag,
       ];
       await Promise.all(wipe.map((k) => storage.removeItem(k)));
       await storage.setItem(KEYS.nickname, nick);
@@ -691,6 +808,9 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       wardrobe: DEFAULT_WARDROBE,
       missions: null,
       hintsSeen: [],
+      recoveryCode: null,
+      recoveryExists: false,
+      recoveryNag: DEFAULT_NAG,
     });
   }, [patch]);
 
@@ -751,13 +871,15 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       const progress = level.progress;
       const { completed, unlocked } = level;
       const rate = afterRun(s.rate);
-      patch({ bestScore, totalCoins, localScores, progress, rate, lastRun: { status: "pending", newRecord: false } });
+      const recoveryNag = nagAfterRun(s.recoveryNag);
+      patch({ bestScore, totalCoins, localScores, progress, rate, recoveryNag, lastRun: { status: "pending", newRecord: false } });
       await Promise.all([
         storage.setItem(KEYS.bestScore, bestScore),
         storage.setItem(KEYS.totalCoins, totalCoins),
         storage.setItem(KEYS.localScores, JSON.stringify(localScores)),
         storage.setItem(KEYS.progress, JSON.stringify(progress)),
         storage.setItem(KEYS.rate, JSON.stringify(rate)),
+        storage.setItem(KEYS.recoveryNag, JSON.stringify(recoveryNag)),
       ]);
       scheduleSave();
       if (unlocked) {
@@ -1044,12 +1166,19 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
 
   const look = useMemo(() => lookOf(state.wardrobe), [state.wardrobe]);
 
+  // The recovery reminder needs the code on this phone; it wins over the rating question.
+  const recoveryAsk = state.account === "online" && state.recoveryCode !== null && nagDue(state.recoveryNag, state.playerId);
+
   const value = useMemo<ProfileApi>(
     () => ({
       ...state,
       coins: coinBalance(state.totalCoins, state.coinsBonus, state.coinsSpent),
-      rateAsk: rateDue(state.rate),
+      rateAsk: rateDue(state.rate) && !recoveryAsk,
       answerRate,
+      recoveryAsk,
+      answerRecovery,
+      renewRecoveryCode,
+      ensureRecovery: ensureRecoveryNow,
       look,
       recordRun,
       setNickname,
@@ -1082,7 +1211,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       deleteAccount,
       startFresh,
       createTransferCode,
-      redeemTransferCode,
+      redeemCode,
       resolveConflictNewProfile,
       retryConnect,
     }),
@@ -1090,7 +1219,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       state, look, recordRun, setNickname, setHaptics, setSound, setMusic, setShadows, setMusicTrack, markTutorialSeen, resetTutorial,
       resetLocalData, ensureOnline, recoverOnline, addKeys, spendKeys, registerPlay, registerSongChange, setAdFree, takeRunSession,
       setGraphics, setLanguage, setOnlineVisible, markHintSeen, refreshMissions, claimMission, buyItem, equipItem, selectDistrict,
-      levelForRun, deleteAccount, startFresh, createTransferCode, redeemTransferCode, resolveConflictNewProfile, retryConnect, answerRate,
+      levelForRun, deleteAccount, startFresh, createTransferCode, redeemCode, resolveConflictNewProfile, retryConnect, answerRate,
+      recoveryAsk, answerRecovery, renewRecoveryCode, ensureRecoveryNow,
     ],
   );
 
