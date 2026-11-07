@@ -11,6 +11,7 @@ import {
   mergeSave,
   parsePending,
   parseSaveData,
+  runCoinsAfterSignIn,
   toSaveData,
   type PendingRun,
   type SaveData,
@@ -558,6 +559,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         storage.setItem(KEYS.nickname, me.nickname),
       ]);
       const best = Math.max(stateRef.current.bestScore, me.high_score);
+      // Run coins are counted on the server too: a reinstalled game or a new phone gets them back.
+      const totalCoins = runCoinsAfterSignIn(stateRef.current.totalCoins, me.total_coins);
       patch({
         account: "online",
         playerId: me.id,
@@ -565,9 +568,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         publicId: me.public_id,
         nickname: me.nickname,
         bestScore: best,
+        totalCoins,
         ...(switched ? { recoveryCode: null, recoveryExists: false } : {}),
       });
-      await storage.setItem(KEYS.bestScore, best);
+      await Promise.all([storage.setItem(KEYS.bestScore, best), storage.setItem(KEYS.totalCoins, totalCoins)]);
       void linkAccount(me.id);
       await pullSave();
       void flushPending();

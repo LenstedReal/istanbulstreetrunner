@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { coinBalance, enqueue, mergeSave, parsePending, parseSaveData, PENDING_MAX, PENDING_MAX_AGE_MS, toSaveData } from "@/src/cloudsave";
+import { coinBalance, enqueue, mergeSave, parsePending, parseSaveData, PENDING_MAX, PENDING_MAX_AGE_MS, runCoinsAfterSignIn, toSaveData } from "@/src/cloudsave";
 import { DISTRICT_ORDER } from "@/src/game/districts";
 import { levelTuning } from "@/src/game/patterns";
 import { GOALS, levelOf, mergeProgress, parseProgress, recordLevelRun, topLevel } from "@/src/progress";
@@ -97,6 +97,18 @@ test("cloud save merge: fresh phone keeps the max, synced phone takes the server
   assert.equal(parseSaveData({ v: 1, keys: -5 })?.keys, 0);
   assert.equal(coinBalance(100, 20, 500), 0);
   assert.equal(coinBalance(1000, 20, 500), 520);
+});
+
+test("a reinstalled game gets its run coins back from the account", () => {
+  // Fresh install restored with a code: the save brings spent 2000 and bonus 300, the server 5000 run coins.
+  const coins = runCoinsAfterSignIn(0, 5000);
+  assert.equal(coins, 5000);
+  assert.equal(coinBalance(coins, 300, 2000), 3300, "not 0 with 2000 owed");
+  // Runs the server has not counted yet stay on the phone.
+  assert.equal(runCoinsAfterSignIn(5200, 5000), 5200);
+  // A missing or broken server value never takes coins away.
+  assert.equal(runCoinsAfterSignIn(700, Number.NaN), 700);
+  assert.equal(runCoinsAfterSignIn(700, -5), 700);
 });
 
 test("pending run queue keeps the last five and drops expired runs", () => {

@@ -368,7 +368,6 @@ export default function SettingsScreen() {
             placeholderTextColor={colors.muted}
             autoCapitalize="characters"
             autoCorrect={false}
-            maxLength={19}
             style={styles.input}
           />
           <ChunkyButton testID="settings-redeem-button" label={t("account.enterCode")} icon="arrow-undo" variant="neutral" disabled={accountBusy || !codeKind(redeemCode)} onPress={redeem} />

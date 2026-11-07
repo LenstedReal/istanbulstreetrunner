@@ -23,11 +23,44 @@ export function codeKind(raw: string): CodeKind | null {
   return n === RECOVERY_LEN ? "recovery" : n === TRANSFER_LEN ? "transfer" : null;
 }
 
+/** Code characters, the server's CODE_ALPHABET: never 0, 1, I or O, which keeps most words out. */
+const CODE_CHAR = "[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]";
+const isCodeWord = (w: string) => new RegExp(`^${CODE_CHAR}+$`).test(w);
+/** XXXX-XXXX-XXXX-XXXX (or XXXX-XXXX-XXXX) standing on its own, the way the game shows and shares codes. */
+const dashed = (groups: number) => new RegExp(`(?:^|[^A-Z0-9])(${CODE_CHAR}{4}(?:-${CODE_CHAR}{4}){${groups - 1}})(?![A-Z0-9-])`);
+
+/**
+ * The code inside pasted text, e.g. the shared message "… recovery code: ABCD-EFGH-JKLM-NPQR …"
+ * or a note "kod: abcd efgh jklm npqr". A recovery code is looked for first; with `transfer`
+ * a 12-character transfer code too. Null when the text holds no code.
+ */
+export function findCode(text: string, transfer = true): string | null {
+  const up = text.toUpperCase();
+  const words = up.split(/[^A-Z0-9]+/).filter(Boolean);
+  for (const len of transfer ? [RECOVERY_LEN, TRANSFER_LEN] : [RECOVERY_LEN]) {
+    const groups = len / 4;
+    const m = dashed(groups).exec(up);
+    if (m) return m[1].replace(/-/g, "");
+    for (let i = 0; i + groups <= words.length; i++) {
+      const run = words.slice(i, i + groups);
+      if (run.every((w) => w.length === 4 && isCodeWord(w))) return run.join("");
+    }
+    const block = words.find((w) => w.length === len && isCodeWord(w));
+    if (block) return block;
+  }
+  return null;
+}
+
 /** XXXX-XXXX-XXXX(-XXXX) while the player types or pastes. */
 export function formatCode(raw: string): string {
-  return normalizeCode(raw)
-    .slice(0, RECOVERY_LEN)
-    .replace(/(.{4})(?=.)/g, "$1-");
+  // Typing past the end of a full code only cuts it.
+  const typedPast = /^[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}./.test(raw.toUpperCase());
+  // A pasted message (anything but letters, digits, spaces and dashes) or a note longer than
+  // a code: take the code out of it instead of reading the words as code characters.
+  const message = /[^A-Za-z0-9 -]/.test(raw);
+  const tooLong = normalizeCode(raw).length > RECOVERY_LEN;
+  const found = typedPast ? null : message ? findCode(raw) : tooLong ? findCode(raw, false) : null;
+  return (found ?? normalizeCode(raw)).slice(0, RECOVERY_LEN).replace(/(.{4})(?=.)/g, "$1-");
 }
 
 /** The code is stored on the phone together with the account it belongs to. */

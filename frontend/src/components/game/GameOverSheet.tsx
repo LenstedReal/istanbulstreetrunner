@@ -1,5 +1,5 @@
 import Ionicons from "@react-native-vector-icons/ionicons";
-import React from "react";
+import React, { useState } from "react";
 import { Text, View } from "react-native";
 
 import { ChunkyButton } from "@/src/components/ChunkyButton";
@@ -55,6 +55,9 @@ export function GameOverSheet({
   const styles = useStyles();
   const { colors } = useTheme();
   const t = useT();
+  // One question per game over: once the recovery card was shown, the rating question waits for a later run.
+  const [askedRecovery, setAskedRecovery] = useState(false);
+  if (recoveryCode && onRecovery && !askedRecovery) setAskedRecovery(true);
   const note =
     status === "pending" ? t("over.pending") : status === "ranked" ? (serverRecord ? t("over.newServerRecord") : t("over.ranked")) : status === "queued" ? t("over.queued") : status === "flagged" ? t("over.flagged") : status === "notRanked" ? t("over.notRanked") : null;
   return (
@@ -130,7 +133,7 @@ export function GameOverSheet({
             {t("recovery.later")}
           </Text>
         </View>
-      ) : rateAsk && onRate ? (
+      ) : rateAsk && onRate && !askedRecovery ? (
         <View style={styles.rate} testID="game-over-rate">
           <Text style={styles.rateTitle}>{t("rate.title")}</Text>
           <Text style={styles.note}>{t("rate.body")}</Text>

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { en } from "@/src/i18n/en";
+import { tr } from "@/src/i18n/tr";
 import {
   codeKind,
   DEFAULT_NAG,
+  findCode,
   formatCode,
   nagAfterRun,
   nagDue,
@@ -29,6 +32,26 @@ test("codes are read the way the server compares them", () => {
   assert.equal(formatCode("ABCD-EFG"), "ABCD-EFG");
   assert.equal(formatCode("abcd"), "ABCD");
   assert.equal(formatCode("ABCDEFGHJKLMNPQRSTUV"), "ABCD-EFGH-JKLM-NPQR"); // pasted too much: cut at 16
+});
+
+test("a pasted message gives the code inside it", () => {
+  const code = "ABCD-EFGH-JKLM-NPQR";
+  // The message the Share button sends, copied back whole from WhatsApp or Notes.
+  for (const msg of [tr["recovery.shareText"], en["recovery.shareText"]]) {
+    const pasted = msg.replace("{code}", code);
+    assert.equal(formatCode(pasted), code);
+    assert.equal(codeKind(formatCode(pasted)), "recovery");
+  }
+  assert.equal(formatCode("kod: abcd efgh jklm npqr"), code);
+  assert.equal(formatCode("kod abcd efgh jklm npqr"), code);
+  assert.equal(formatCode("Kurtarma kodu → ABCD–EFGH–JKLM–NPQR"), code, "en dashes from a notes app");
+  assert.equal(formatCode("Aktarma kodu: ABCD-EFGH-JKLM (24 saat)"), "ABCD-EFGH-JKLM");
+  // Words with 0, 1, I or O are never read as code groups.
+  assert.equal(findCode("GAME CODE ABCD EFGH JKLM NPQR"), "ABCDEFGHJKLMNPQR");
+  assert.equal(findCode("no code in this note"), null);
+  // Typing past the end of a full code only cuts it.
+  assert.equal(formatCode("ABCD-EFGH-JKLM-NPQRX"), code);
+  assert.equal(formatCode("ABCD-EFGH-JKLM-NPQR-XYZW"), code);
 });
 
 test("the stored code belongs to one account", () => {

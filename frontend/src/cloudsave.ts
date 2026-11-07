@@ -58,6 +58,17 @@ export function coinBalance(totalCoins: number, coinsBonus: number, coinsSpent: 
   return Math.max(0, totalCoins + coinsBonus - coinsSpent);
 }
 
+/**
+ * Coins earned in runs after signing in. The cloud save holds what was spent and the bonus
+ * coins, while the run coins live in the account on the server (total_coins). Without them a
+ * reinstalled game would start at 0 and owe everything it had spent. The phone may know a few
+ * runs the server has not counted yet, so the larger of the two is kept.
+ */
+export function runCoinsAfterSignIn(local: number, server: number): number {
+  const s = Number.isFinite(server) && server > 0 ? Math.floor(server) : 0;
+  return Math.max(Number.isFinite(local) && local > 0 ? local : 0, s);
+}
+
 // ----------------------------------------------------------------- run queue
 export interface PendingRun {
   runId: string;

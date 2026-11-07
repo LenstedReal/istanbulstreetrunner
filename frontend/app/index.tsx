@@ -600,7 +600,6 @@ export default function GameScreen() {
             placeholderTextColor={colors.muted}
             autoCapitalize="characters"
             autoCorrect={false}
-            maxLength={19}
             style={styles.input}
           />
           {conflictMsg ? <Text style={styles.msg}>{conflictMsg}</Text> : null}
@@ -622,7 +621,6 @@ export default function GameScreen() {
             placeholderTextColor={colors.muted}
             autoCapitalize="characters"
             autoCorrect={false}
-            maxLength={19}
             style={styles.input}
           />
           {conflictMsg ? <Text style={styles.msg}>{conflictMsg}</Text> : null}
