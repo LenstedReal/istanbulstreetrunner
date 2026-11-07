@@ -303,3 +303,38 @@ Bu ortamda **çalıştırılan** testler:
 - **Koşu altınları hesapla birlikte geri gelir**: koşularda kazanılan altın yalnızca telefonda tutuluyordu (bulut kaydında yalnızca harcanan ve bonus altın var). Kodla geri gelen yeni kurulum 0 altınla başlıyor, üstelik daha önce harcadığı kadar borçlu kalıyordu. Artık her girişte koşu altını = telefondaki ile sunucudaki `total_coins` değerinin büyüğü. Yönetici koduyla geri gelen hesaplar da (geliştiricininki dahil) 2.0.3'e güncellenince altınlarını geri alır.
 - **Gizlilik politikası ve hesap silme sayfası** kurtarma koduna göre güncellendi (7 Kasım 2026); `docs/` yeniden üretildi.
 - **Testler**: sunucu API testi (üretme, yalnız özet saklama, iki kez kullanma, aktarma kodundan ayrı olması, yenileme, hesapla birlikte silinme), sunucu birim testi (kod biçimi), oyun birim testleri `tests/recovery.test.ts` (kod türü, biçim, paylaşılan mesajdan kodu bulma, telefondaki kaydın hesaba bağlı olması, hatırlatma kuralları) ve `tests/progress.test.ts` (yeni kurulumda altın bakiyesi). Bu ortamda sunucu API testleri çalıştırılamadı (MongoDB ve Python paketleri yok); GitHub Actions'taki "Backend tests" çalıştırır. Oyun tarafı: `tsc`, lint ve 43 birim testi geçti. Gerçek cihazda denenmedi.
+
+---
+
+## 18. Sürüm 2.0.4 (9): Play için yeni sürüm kodu
+
+| | |
+|---|---|
+| Sürüm | **2.0.4**, versionCode **9** (önceki: 2.0.3 / 8) |
+| Neden | Dahili test sürümü oluşturulurken Play "8 sürüm kodu daha önce kullanıldı" dedi: 8 numaralı bir paket Play'e daha önce yüklenmişti ve bir sürüm kodu yeniden kullanılamaz. İçerik 2.0.3 ile aynı; yeni sürüm kodu ve iki metin değişikliği. |
+
+- **"Bulut" ifadesi**: Oyuncu hesabının nerede durduğunu iki yerde de görür (İngilizcesi de değişti):
+  - Kurtarma kartı: "Hesabın bulutta saklı: oyunu silersen ya da telefon değiştirirsen bu kodla geri gelir."
+  - Ayarlar → Kurtarma kodu: "Hesabın bulutta saklı ve bu kodun süresi dolmaz. …"
+- **Play sürüm notu (tr-TR)**, 485 karakter (satır sonları ikişer sayılsa bile 499; sınır 500):
+
+  ```
+  İstanbul Street Runner yayında!
+
+  Yenilikler:
+  • Hesabın bulutta güvende: kurtarma koduyla oyunu silsen de geri gelir
+  • Altınların da geri gelir
+  • Kodunu not etmen için hatırlatma
+  • Kodu kopyalayıp yapıştırman yeterli
+  • Reklamsız deneyim aboneliği
+
+  Oyunda neler var:
+  • Yeni grafik motoru: 5 kalite seviyesi, 30/60 FPS
+  • Galata Kulesi, tramvay ve martılarla İstanbul
+  • Uçan Halı, Martı Kanadı ve 13 yeni engel
+  • Oyuna özel, özgün müzikler
+  • Bulut kayıt, arkadaşlar, hile korumalı sıralama
+  ```
+- **Üretim derlemesi**: `v2.0.4` etiketi → `istanbulstreetrunner-aab-production`.
+- **Abonelik altyapısı (panel ayarları, kod değişmedi)**: Play'de `premium_monthly` / `aylik` temel planı etkin; RevenueCat'te ürün içe aktarıldı, `premium` yetkisine bağlandı, `default` teklifinin Monthly paketine eklendi; Google anlık bildirimleri (`Play-Store-Notifications`) bağlandı; Render'a `REVENUECAT_SECRET_KEY` (V1) eklendi.
+- **Testler**: `tsc`, lint ve 43 birim testi geçti. Gerçek cihazda denenmedi.
