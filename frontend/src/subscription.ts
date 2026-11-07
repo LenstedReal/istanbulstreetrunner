@@ -1,7 +1,9 @@
 import { Platform } from "react-native";
 import Purchases, { type CustomerInfo, type PurchasesPackage } from "react-native-purchases";
 
-export const PREMIUM_ENTITLEMENT = "premium";
+import { PREMIUM_ENTITLEMENT } from "@/src/premium";
+
+export { PREMIUM_ENTITLEMENT };
 export const MONTHLY_PRODUCT = "premium_monthly";
 
 let configured = false;

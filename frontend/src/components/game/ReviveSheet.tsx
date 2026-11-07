@@ -18,7 +18,8 @@ interface Props {
   adsAvailable: boolean;
   busy: boolean;
   onUseKeys: () => void;
-  onWatchAd: () => void;
+  /** Resolves true when the ad was watched to the end. */
+  onWatchAd: () => Promise<boolean>;
   onGiveUp: () => void;
 }
 
@@ -28,6 +29,12 @@ export function ReviveSheet({ score, cost, keys, revivesLeft, adsAvailable, busy
   const { colors } = useTheme();
   const t = useT();
   const [left, setLeft] = useState(COUNTDOWN);
+  // The sheet mounts again for every crash, so this note never carries over to the next one.
+  const [adIncomplete, setAdIncomplete] = useState(false);
+  const watchAd = async () => {
+    setAdIncomplete(false);
+    if (!(await onWatchAd())) setAdIncomplete(true);
+  };
 
   useEffect(() => {
     if (busy) return;
@@ -66,8 +73,13 @@ export function ReviveSheet({ score, cost, keys, revivesLeft, adsAvailable, busy
         variant="secondary"
         size="lg"
         disabled={busy || !adsAvailable}
-        onPress={onWatchAd}
+        onPress={() => void watchAd()}
       />
+      {adIncomplete && !busy ? (
+        <Text style={styles.hint} testID="revive-ad-incomplete">
+          {t("revive.adIncomplete")}
+        </Text>
+      ) : null}
       <SheetActions>
         <ChunkyButton testID="revive-giveup-button" label={t("revive.giveUp")} icon="flag" variant="neutral" onPress={onGiveUp} style={styles.flex} />
       </SheetActions>

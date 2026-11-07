@@ -123,7 +123,11 @@ export default function GameScreen() {
       pendingInterstitialRef.current = false;
       return;
     }
-    if (!ads.interstitialReady()) return;
+    if (!ads.interstitialReady()) {
+      // Not loaded (no fill, or the ad SDK did not start at launch): ask again so the next game over has one.
+      void ads.initialize();
+      return;
+    }
     pendingInterstitialRef.current = false;
     setAdBusy(true);
     try {
@@ -312,8 +316,9 @@ export default function GameScreen() {
     if (ok) reviveNow();
   }, [reviveNow]);
 
+  /** True when the ad was watched to the end; the revive sheet says so when it was not. */
   const reviveWithAd = useCallback(async () => {
-    if (adBusy) return;
+    if (adBusy) return false;
     setAdBusy(true);
     try {
       const earned = await ads.showRewarded();
@@ -324,8 +329,10 @@ export default function GameScreen() {
         const paid = await profileRef.current.spendKeys(cost);
         if (paid) reviveNow();
       }
+      return earned;
     } catch (error) {
       console.warn("[ads] rewarded revive failed", error);
+      return false;
     } finally {
       setAdBusy(false);
     }

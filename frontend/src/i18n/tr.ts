@@ -40,6 +40,7 @@ export const tr = {
   "revive.notEnough": "Yetersiz anahtar ({cost})",
   "revive.watchAd": "Reklam izle ve devam et",
   "revive.giveUp": "Vazgeç",
+  "revive.adIncomplete": "Şu an reklam yok. Anahtar kullan ya da tekrar dene.",
   "over.crashed": "Çarptın!",
   "over.caught": "Martı simidi kaptı!",
   "over.record": "Yeni Rekor!",
@@ -157,12 +158,9 @@ export const tr = {
   // account
   "account.claiming": "Hesabın güncelleniyor…",
   "account.conflictTitle": "Hesap başka bir cihazda",
-  "account.conflictBody": "Bu hesap başka bir telefonda kullanılıyor. Kurtarma kodunu ya da o telefondaki Ayarlar → Hesap → Aktarma kodu'nu girerek buraya taşıyabilir ya da yeni bir profille devam edebilirsin. Bu telefondaki yerel rekorun kalır; yeni profilin dünya sıralamasına sıfırdan başlar.",
+  "account.conflictBody": "Bu hesap başka bir telefonda kullanılıyor. Kurtarma kodunu (o telefonda Ayarlar → Hesap → Kurtarma kodu) girerek hesabını buraya taşıyabilir ya da yeni bir profille devam edebilirsin. Bu telefondaki yerel rekorun kalır; yeni profilin dünya sıralamasına sıfırdan başlar.",
   "account.useCode": "Kodu gir",
   "account.newProfile": "Yeni profille devam et",
-  "account.transferTitle": "Hesap aktarma",
-  "account.transferHelp": "Yeni telefona geçerken bu kodu orada gir. Kod 24 saat geçerli ve tek kullanımlık.",
-  "account.makeCode": "Aktarma kodu oluştur",
   "account.enterCode": "Kodu gir",
   "account.codePlaceholder": "XXXX-XXXX-XXXX-XXXX",
   "account.transferDone": "Hesabın bu telefona taşındı.",
@@ -248,6 +246,8 @@ export const tr = {
   // subscription
   "sub.section": "Reklamsız Deneyim",
   "sub.active": "Üyelik aktif",
+  "sub.renews": "Sonraki yenileme: {date}",
+  "sub.cancelled": "İptal edildi, yenilenmeyecek. Bitiş: {date}",
   "sub.monthly": "Aylık üyelik · {price}",
   "sub.priceLoading": "Fiyat yükleniyor…",
   "sub.perks": "Reklam yok · Sınırsız müzik değişimi · 50 anahtar (hoş geldin paketi)",
@@ -310,7 +310,6 @@ export const tr = {
   "account.deleteOffline": "Silmek için internet gerekli. Diğer yolu görmek için dokun",
   "account.noneState": "Çevrimiçi hesap yok",
   "account.retry": "Tekrar bağlan",
-  "account.codeValid": "24 saat geçerli, tek kullanımlık.",
   "account.needOnline": "Bu işlem için internet bağlantısı gerekli.",
   "pier.done": "Tamamlandı",
   "missions.empty": "Bugün görev yok.",
@@ -341,7 +340,7 @@ export const tr = {
   "pier.best": "En iyi: {distance} m · {coins} altın",
   "pier.levelInfo": "Her semt bir seviye. Hedefi tek koşuda tamamla, sıradaki semt açılsın. Her seviyede oyun hızlanır, engeller sıklaşır, günlük görevler büyür.",
   // account recovery code (2.0.3)
-  "account.enterHelp": "Başka telefondaki ya da silinen oyundaki hesabını buraya almak için kurtarma kodunu (16 karakter) ya da aktarma kodunu (12 karakter) gir.",
+  "account.enterHelp": "Başka telefondaki ya da silinen oyundaki hesabını buraya almak için kurtarma kodunu gir.",
   "recovery.title": "Hesabını güvene al",
   "recovery.body": "Hesabın bulutta saklı: oyunu silersen ya da telefon değiştirirsen bu kodla geri gelir. Bir yere yaz ya da ekran görüntüsünü al.",
   "recovery.noted": "Not ettim",
@@ -358,10 +357,10 @@ export const tr = {
   "recovery.make": "Kurtarma kodu oluştur",
   "recovery.restoreLink": "Daha önce oynadın mı? Hesabını geri al",
   "recovery.restoreTitle": "Hesabını geri al",
-  "recovery.restoreBody": "Kurtarma kodunu (16 karakter) ya da eski telefondaki aktarma kodunu (12 karakter) gir. Bu telefonda topladıkların hesabına eklenir.",
+  "recovery.restoreBody": "Kurtarma kodunu (16 karakter) gir. Bu telefonda topladıkların hesabına eklenir.",
   "recovery.restoreButton": "Geri getir",
   "recovery.restored": "Hesabın geri geldi. Tekrar hoş geldin, {name}!",
-  "recovery.badCode": "Kod 12 ya da 16 karakter olmalı.",
+  "recovery.badCode": "Kurtarma kodu 16 karakter olmalı.",
 };
 
 export type Strings = typeof tr;

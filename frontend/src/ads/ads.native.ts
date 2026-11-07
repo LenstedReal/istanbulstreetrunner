@@ -86,29 +86,37 @@ function buildAds(): Ads {
     }
   };
 
-  return {
-    available: true,
-    initialize() {
-      if (initialized) return Promise.resolve(true);
-      if (!initializing) {
-        initializing = (async () => {
+  // Consent, then the SDK. A start that failed (no network at launch, consent info unavailable)
+  // is tried again the next time an ad is wanted instead of leaving ads off until a restart;
+  // once started, a call reloads any ad that is missing (an earlier "no fill" is not final).
+  const initialize = (): Promise<boolean> => {
+    if (initialized) {
+      preload();
+      return Promise.resolve(true);
+    }
+    if (!initializing) {
+      initializing = (async () => {
+        try {
           await gatherConsent();
           if (!canRequest) return false;
-          try {
-            await mobileAds().initialize();
-            initialized = true;
-            preload();
-            return true;
-          } catch (error) {
-            console.warn("[ads] initialize failed", error);
-            return false;
-          } finally {
-            initializing = null;
-          }
-        })();
-      }
-      return initializing;
-    },
+          await mobileAds().initialize();
+          initialized = true;
+          preload();
+          return true;
+        } catch (error) {
+          console.warn("[ads] initialize failed", error);
+          return false;
+        } finally {
+          initializing = null;
+        }
+      })();
+    }
+    return initializing;
+  };
+
+  return {
+    available: true,
+    initialize,
 
     canRequestAds: () => canRequest,
     privacyOptionsRequired: () => privacyRequired,
@@ -116,7 +124,7 @@ function buildAds(): Ads {
     async showPrivacyOptions() {
       try {
         readConsent(await AdsConsent.showPrivacyOptionsForm());
-        if (canRequest && !initialized) await this.initialize();
+        if (canRequest && !initialized) await initialize();
       } catch (error) {
         console.warn("[ads] privacy options failed", error);
       }
@@ -154,8 +162,10 @@ function buildAds(): Ads {
       });
     },
 
-    showRewarded() {
-      if (!initialized || showing) return Promise.resolve(false);
+    async showRewarded() {
+      if (showing) return false;
+      // The player asked for this ad: start the SDK now if the launch-time start failed.
+      if (!(await initialize()) || showing) return false;
       showing = true;
       return new Promise<boolean>((resolve) => {
         let earned = false;

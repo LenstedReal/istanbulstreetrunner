@@ -81,6 +81,14 @@ export function longDate(iso: string): string {
   return `${d} ${MONTHS[current][m - 1] ?? m} ${y}`;
 }
 
+/** A moment in the phone's time zone -> "7 Kasım 21:39" / "7 November 21:39" (subscription renewal or end). */
+export function dateTime(ms: number): string {
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getDate()} ${MONTHS[current][d.getMonth()]} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 /** "2026-11-04..." -> "04.11.2026" (TR) or "04/11/2026" (EN). */
 export function shortDate(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-");

@@ -338,3 +338,16 @@ Bu ortamda **çalıştırılan** testler:
 - **Üretim derlemesi**: `v2.0.4` etiketi → `istanbulstreetrunner-aab-production`.
 - **Abonelik altyapısı (panel ayarları, kod değişmedi)**: Play'de `premium_monthly` / `aylik` temel planı etkin; RevenueCat'te ürün içe aktarıldı, `premium` yetkisine bağlandı, `default` teklifinin Monthly paketine eklendi; Google anlık bildirimleri (`Play-Store-Notifications`) bağlandı; Render'a `REVENUECAT_SECRET_KEY` (V1) eklendi.
 - **Testler**: `tsc`, lint ve 43 birim testi geçti. Gerçek cihazda denenmedi.
+
+## 19. Sürüm 2.0.5 (10): tek kod, abonelik durumu, reklam yeniden deneme
+
+| | |
+|---|---|
+| Sürüm | **2.0.5**, versionCode **10** (önceki: 2.0.4 / 9) |
+| Neden | 2.0.4 dahili testinde (gerçek telefon, Play'den kurulum) üç şey göze battı: Ayarlar'da hem "süresi dolmaz" diyen kurtarma kodu hem "24 saat geçerli" diyen aktarma kodu vardı; Google Play'de iptal edilen abonelik oyunda hâlâ "Üyelik aktif" görünüyordu ve ne zaman biteceği belli değildi; "Reklam izle" düğmesine basınca reklam gelmeyince oyun sessiz kalıyordu. |
+
+- **Tek kod**: Ayarlar → Hesap'ta artık yalnız kurtarma kodu var; "Hesap aktarma / Aktarma kodu oluştur" bölümü kaldırıldı. Yeni telefona geçerken de kurtarma kodu girilir ("Hesabını geri al" başlığı ve "Kodu gir"). "Hesap başka bir cihazda" ekranı ve ana menüdeki "Hesabını geri al" metni de yalnız kurtarma kodunu anlatır. Sunucu değişmedi: yönetici aracının ürettiği 12 karakterlik aktarma kodu (§16) aynı alanda çalışmaya devam eder; yalnız oyuncuya artık anlatılmıyor.
+- **Abonelik durumu**: "Üyelik aktif" satırının altında mağazadan okunan tarih: "Sonraki yenileme: 7 Kasım 21:29" ya da, Google Play'de iptal edildiyse, turuncu "İptal edildi, yenilenmeyecek. Bitiş: 7 Kasım 21:34". İptal zaten dönem sonunda geçerli olur (Google kuralı); şimdi oyun bunu söylüyor. Google Play'den oyuna dönünce (uygulama öne gelince) durum önbellek atlanarak yeniden okunur; satın alma ve geri yükleme de satırı günceller. `src/premium.ts` (saf, test edilir) + `dateTime()` (`src/i18n`).
+- **Reklam yeniden deneme** (`src/ads/ads.native.ts`): açılışta rıza/SDK başlatması başarısız olduysa (internet yok, rıza bilgisi alınamadı) reklam artık bir sonraki istekte yeniden başlatılır; eskiden oyun yeniden açılana kadar reklam hiç gelmiyordu. "Reklam izle" basıldığında SDK gerekirse o anda başlatılır. Oyun sonunda geçiş reklamı yüklü değilse (doldurulamadı) bir sonraki oyun sonu için yeniden istenir. Devam ekranı reklam gelmezse artık "Şu an reklam yok. Anahtar kullan ya da tekrar dene." der; anahtar gitmez.
+- **Değişmeyen davranış**: Bu derleme gerçek AdMob reklam birimlerini kullanır. Reklamın gelmemesinin asıl sebebi kodda değil, AdMob tarafında olabilir: uygulama henüz mağazaya bağlanmadığından doldurma düşük; AdMob'a eklenen test cihazının etkili olması 1 saate (bazen 24 saate) kadar sürer. Cihaz günlüğü bu ortamdan okunamadı.
+- **Testler**: `tests/premium.test.ts` (yenileme/iptal durumu, tarih biçimi). `tsc`, lint ve 47 birim testi geçti. Gerçek cihazda denenmedi.

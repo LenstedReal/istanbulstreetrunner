@@ -2,8 +2,9 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import { Linking, Pressable, Share, Switch, Text, TextInput, View } from "react-native";
+import { AppState, Linking, Pressable, Share, Switch, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
+import type { CustomerInfo } from "react-native-purchases";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ads } from "@/src/ads/ads";
@@ -11,7 +12,8 @@ import { ApiError } from "@/src/api";
 import { audio, MUSIC_TRACKS } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
 import { effectiveQuality, QUALITY_ORDER, type QualityPref } from "@/src/game/quality/profiles";
-import { upper, useLang, useT } from "@/src/i18n";
+import { dateTime, upper, useLang, useT } from "@/src/i18n";
+import { premiumStatus, type PremiumStatus } from "@/src/premium";
 import { APP_VERSION, useProfile } from "@/src/profile";
 import { openStorePage } from "@/src/rating";
 import { codeKind, formatCode } from "@/src/recovery";
@@ -51,7 +53,6 @@ export default function SettingsScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [accountMsg, setAccountMsg] = useState<string | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
-  const [code, setCode] = useState<string | null>(null);
   const [redeemCode, setRedeemCode] = useState("");
   const [confirmRenew, setConfirmRenew] = useState(false);
   const [subscriptionBusy, setSubscriptionBusy] = useState(false);
@@ -59,6 +60,43 @@ export default function SettingsScreen() {
   /** undefined: still loading; null: Google Play has no product for this install; string: the price. */
   const [price, setPrice] = useState<string | null | undefined>(undefined);
   const [privacyOptions, setPrivacyOptions] = useState(() => ads.privacyOptionsRequired());
+  /** Renewal or end of the subscription, from the store; null until it is known. */
+  const [subStatus, setSubStatus] = useState<PremiumStatus | null>(null);
+
+  // A cancel in Google Play happens outside the game: read the status again when the player comes back.
+  useEffect(() => {
+    if (!configureRevenueCat()) return;
+    let alive = true;
+    const update = (info: CustomerInfo) => {
+      if (alive) setSubStatus(premiumStatus(info));
+    };
+    const refresh = async (fresh: boolean) => {
+      try {
+        if (fresh) await Purchases.invalidateCustomerInfoCache();
+        update(await Purchases.getCustomerInfo());
+      } catch {
+        // Offline or store unavailable: keep the last status.
+      }
+    };
+    try {
+      Purchases.addCustomerInfoUpdateListener(update);
+    } catch {
+      // Status line only: the card still works without it.
+    }
+    void refresh(false);
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void refresh(true);
+    });
+    return () => {
+      alive = false;
+      sub.remove();
+      try {
+        Purchases.removeCustomerInfoUpdateListener(update);
+      } catch {
+        // already gone
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -131,6 +169,7 @@ export default function SettingsScreen() {
       const pkg = await loadMonthlyPackage();
       if (!pkg) throw new Error(t("sub.unavailable"));
       const { customerInfo } = await Purchases.purchasePackage(pkg);
+      setSubStatus(premiumStatus(customerInfo));
       if (!isPremium(customerInfo)) throw new Error(t("sub.failed"));
       await profile.setAdFree(true, premiumExpiry(customerInfo));
       setSubscriptionMsg(t("sub.started"));
@@ -152,6 +191,7 @@ export default function SettingsScreen() {
     try {
       if (!configureRevenueCat()) throw new Error("unavailable");
       const info = await Purchases.restorePurchases();
+      setSubStatus(premiumStatus(info));
       const active = isPremium(info);
       await profile.setAdFree(active, active ? premiumExpiry(info) : null);
       setSubscriptionMsg(active ? t("sub.restored") : t("sub.noneFound"));
@@ -160,19 +200,6 @@ export default function SettingsScreen() {
       if (!e.userCancelled) setSubscriptionMsg(t("sub.unavailable"));
     } finally {
       setSubscriptionBusy(false);
-    }
-  };
-
-  const makeCode = async () => {
-    setAccountBusy(true);
-    setAccountMsg(null);
-    try {
-      const out = await profile.createTransferCode();
-      setCode(out.code);
-    } catch (e) {
-      setAccountMsg(errorText(e));
-    } finally {
-      setAccountBusy(false);
     }
   };
 
@@ -343,22 +370,9 @@ export default function SettingsScreen() {
               onPress={renewRecovery}
             />
           ) : null}
+          {/* One code only (2.0.5): the permanent recovery code above also moves the account to a new phone. */}
           <View style={styles.divider} />
-          <Text style={styles.rowTitle}>{t("account.transferTitle")}</Text>
-          <Text style={styles.help}>{t("account.transferHelp")}</Text>
-          {code ? (
-            <View style={styles.codeCard} testID="settings-transfer-code">
-              <Text style={styles.bigCode} selectable>
-                {code}
-              </Text>
-              <Text style={styles.help}>{t("account.codeValid")}</Text>
-            </View>
-          ) : (
-            <>
-              <ChunkyButton testID="settings-make-code" label={t("account.makeCode")} icon="swap-horizontal" variant="secondary" disabled={!online || accountBusy} onPress={makeCode} />
-              {!online ? <Text style={styles.help}>{profile.account === "legacy" ? t("account.needServer") : t("account.needOnline")}</Text> : null}
-            </>
-          )}
+          <Text style={styles.rowTitle}>{t("recovery.restoreTitle")}</Text>
           <Text style={styles.help}>{t("account.enterHelp")}</Text>
           <TextInput
             testID="settings-redeem-input"
@@ -387,6 +401,11 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.rowText}>
               <Text style={styles.rowTitle}>{profile.adFree ? t("sub.active") : monthlyTitle}</Text>
+              {profile.adFree && subStatus?.active && subStatus.until !== null ? (
+                <Text style={[styles.help, !subStatus.willRenew && { color: colors.warning }]} testID="settings-subscription-status">
+                  {subStatus.willRenew ? t("sub.renews", { date: dateTime(subStatus.until) }) : t("sub.cancelled", { date: dateTime(subStatus.until) })}
+                </Text>
+              ) : null}
               <Text style={styles.help}>{t("sub.perks")}</Text>
               {!profile.adFree && price === null ? (
                 <Text style={styles.help} testID="settings-subscription-unavailable">
