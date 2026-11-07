@@ -263,3 +263,45 @@ def v2_player_on(make_client, nick):
     client = make_client()
     make_client.last = client
     return v2_player(client, nick)
+
+
+def test_admin_transfer_code_recovers_a_lost_account(make_client):
+    """The game was uninstalled (or the phone is gone): the owner makes the transfer code
+    the old device can no longer make, and the new install gets the whole account back."""
+    import uuid
+
+    from app.config import Settings
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    secret = "test-admin-secret-" + uuid.uuid4().hex
+    _, old = v2_player_on(make_client, "Kayıp Koşucu")
+    client = make_client.last
+    settings = Settings(
+        mongo_url=client.app.state.settings.mongo_url,
+        db_name=client.app.state.settings.db_name,
+        allowed_origins=(),
+        rate_limit_enabled=False,
+        presence_enabled=False,
+        admin_secret=secret,
+    )
+    with TestClient(create_app(settings)) as admin:
+        head = {"X-Admin-Secret": secret}
+        assert admin.post("/api/v2/admin/transfer-code", json={"nickname": "Kayıp Koşucu"}).status_code == 401
+        assert admin.post("/api/v2/admin/transfer-code", json={}, headers=head).status_code == 422
+        assert admin.post("/api/v2/admin/transfer-code", json={"nickname": "Böyle Biri Yok"}, headers=head).status_code == 404
+        # By nickname, folded like everywhere else (case, Turkish letters, spacing).
+        r = admin.post("/api/v2/admin/transfer-code", json={"nickname": "KAYIP KOŞUCU"}, headers=head)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["player"]["friend_code"] == old["friend_code"] and body["player"]["nickname"] == "Kayıp Koşucu"
+        # The reinstalled game enters the code and is that player again; the code works once.
+        got = admin.post("/api/v2/auth/transfer", json={"code": body["code"]})
+        assert got.status_code == 200 and got.json()["player"]["id"] == old["id"]
+        assert admin.get("/api/v2/me", headers=auth(got.json()["token"])).json()["nickname"] == "Kayıp Koşucu"
+        assert admin.post("/api/v2/auth/transfer", json={"code": body["code"]}).status_code == 404
+        # By friend code too (any case).
+        r = admin.post("/api/v2/admin/transfer-code", json={"friend_code": old["friend_code"].lower()}, headers=head)
+        assert r.status_code == 200 and r.json()["player"]["id"] == old["id"]
+    # Without ADMIN_SECRET the route does not exist.
+    assert client.post("/api/v2/admin/transfer-code", json={"friend_code": old["friend_code"]}, headers={"X-Admin-Secret": secret}).status_code == 404

@@ -147,6 +147,48 @@ async def delete_players(body: DeleteIn, request: Request):
     return out
 
 
+class TransferIn(BaseModel):
+    """The account to hand over: its friend code, or its nickname (folded like everywhere
+    else: case, Turkish letters, spacing). The friend code wins when both are given."""
+
+    friend_code: str = Field(default="", max_length=32)
+    nickname: str = Field(default="", max_length=64)
+
+
+class TransferOut(BaseModel):
+    code: str
+    expires_at: datetime
+    player: PlayerRow
+
+
+@router.post("/transfer-code", response_model=TransferOut)
+async def admin_transfer_code(body: TransferIn, request: Request):
+    """A one-time transfer code (24 h) for a player whose game was uninstalled or whose phone
+    is gone, so the old device cannot make one. Entered in Settings → Account → "Kodu gir",
+    it moves the whole account (nickname, scores, friends, cloud save) to the new install,
+    exactly like a code made on the old phone. Nothing is deleted or changed here."""
+    _require_admin(request)
+    db = get_db(request)
+    code = security.normalize_code(body.friend_code)
+    key = moderation.nickname_key(body.nickname) if body.nickname.strip() else ""
+    if not code and not key:
+        raise HTTPException(422, "friend_code ya da nickname gerekli")
+    if code:
+        matches = await db.players.find({"friend_code": code, **services.ACTIVE}).to_list(None)
+    else:
+        active = await db.players.find(dict(services.ACTIVE)).to_list(None)
+        matches = [d for d in active if moderation.nickname_key(d.get("nickname") or "") == key]
+    if not matches:
+        raise HTTPException(404, "Oyuncu bulunamadı")
+    if len(matches) > 1:
+        listed = ", ".join(f"{d.get('nickname', '')} ({d.get('friend_code', '')})" for d in matches[:10])
+        raise HTTPException(409, f"Birden fazla hesap uyuyor: {listed}. friend_code ile tekrar dene.")
+    doc = matches[0]
+    transfer, expires = await services.create_transfer_code(db, str(doc["_id"]))
+    await services.audit(db, "admin_transfer_code", player=security.anonymize(str(doc["_id"])), ip=security.anonymize(client_ip(request)))
+    return TransferOut(code=transfer, expires_at=expires, player=_row(doc))
+
+
 @router.post("/restore-world")
 async def restore_world(body: RestoreIn, request: Request):
     """Put an archived reset back (players and everything linked to them)."""
