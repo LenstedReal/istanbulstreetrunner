@@ -6,6 +6,8 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, Vi
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { knownAudience, useAudience } from "@/src/age";
+import { contestAllowed } from "@/src/age-logic";
 import { api, ApiError, type ContestRow, type PlayerOut, type PublicPlayer } from "@/src/api";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
 import { ContestCard } from "@/src/components/ContestCard";
@@ -51,17 +53,19 @@ export default function LeaderboardScreen() {
   const v2 = profile.account === "online";
   const legacy = profile.account === "legacy";
   const playerId = profile.playerId;
+  // The prize contest is for players aged 13 and over: children never see or load it.
+  const contestOk = contestAllowed(knownAudience(useAudience()));
 
   // Launch contest: public endpoint, so it also works before the account exists.
   const contestQ = useQuery({
     queryKey: ["contest"],
     queryFn: () => api.contest(50),
-    enabled: wantedTab === "global" || wantedTab === "contest",
+    enabled: contestOk && (wantedTab === "global" || wantedTab === "contest"),
     staleTime: 60_000,
   });
   // After the announced end the contest disappears (only the winner keeps the claim panel);
   // a hidden contest tab falls back to the world list without touching state.
-  const showContest = contestVisible(contestQ.data);
+  const showContest = contestOk && contestVisible(contestQ.data);
   const tab: Tab = wantedTab === "contest" && !showContest ? "global" : wantedTab;
 
   const friendsQ = useQuery({

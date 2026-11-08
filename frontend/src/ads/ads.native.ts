@@ -1,6 +1,6 @@
 import { Platform } from "react-native";
 
-import type { Ads } from "./ads.web";
+import type { Ads, Audience } from "./ads.web";
 
 // Guarded require: Expo Go has no native AdMob module, development/production builds do.
 let native: any = null;
@@ -14,6 +14,7 @@ try {
 
 const noAds: Ads = {
   available: false,
+  setAudience() {},
   async initialize() {
     return false;
   },
@@ -33,7 +34,7 @@ const LOAD_WAIT_MS = 8000; // longest wait for a rewarded ad the player asked fo
 const OPEN_WATCHDOG_MS = 120_000; // an opened ad that never reports "closed" still settles
 
 function buildAds(): Ads {
-  const { AdEventType, AdsConsent, AdsConsentPrivacyOptionsRequirementStatus, InterstitialAd, RewardedAd, RewardedAdEventType, TestIds, default: mobileAds } = native;
+  const { AdEventType, AdsConsent, AdsConsentPrivacyOptionsRequirementStatus, InterstitialAd, MaxAdContentRating, RewardedAd, RewardedAdEventType, TestIds, default: mobileAds } = native;
 
   const prodInterstitial = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL : process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL;
   const prodRewarded = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED : process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED;
@@ -52,6 +53,24 @@ function buildAds(): Ads {
   let canRequest = false;
   let privacyRequired = false;
   let showing = false;
+  // Play Families policy: nothing is requested until the neutral age screen has answered.
+  let audience: Audience | null = null;
+  const underAge = () => audience === "child" || audience === "teen";
+
+  const setAudience = (next: Audience) => {
+    audience = next;
+    try {
+      mobileAds().setRequestConfiguration({
+        // Children: child-directed treatment (COPPA), no personalised ads, no advertising ID use.
+        tagForChildDirectedTreatment: next === "child",
+        // Under the age of consent (GDPR-K): consent is not asked, ads stay non-personalised.
+        tagForUnderAgeOfConsent: underAge(),
+        maxAdContentRating: next === "child" ? MaxAdContentRating.G : next === "teen" ? MaxAdContentRating.T : MaxAdContentRating.MA,
+      });
+    } catch (error) {
+      console.warn("[ads] request configuration failed", error);
+    }
+  };
 
   const preload = () => {
     if (!initialized) return;
@@ -69,11 +88,13 @@ function buildAds(): Ads {
   };
 
   const gatherConsent = async () => {
+    // Under the age of consent the form is not shown and ads stay non-personalised.
+    const options = { tagForUnderAgeOfConsent: underAge() };
     try {
       if (typeof AdsConsent?.gatherConsent === "function") {
-        readConsent(await AdsConsent.gatherConsent());
+        readConsent(await AdsConsent.gatherConsent(options));
       } else {
-        await AdsConsent.requestInfoUpdate();
+        await AdsConsent.requestInfoUpdate(options);
         readConsent(await AdsConsent.loadAndShowConsentFormIfRequired());
       }
     } catch (error) {
@@ -90,6 +111,7 @@ function buildAds(): Ads {
   // is tried again the next time an ad is wanted instead of leaving ads off until a restart;
   // once started, a call reloads any ad that is missing (an earlier "no fill" is not final).
   const initialize = (): Promise<boolean> => {
+    if (audience === null) return Promise.resolve(false);
     if (initialized) {
       preload();
       return Promise.resolve(true);
@@ -116,6 +138,7 @@ function buildAds(): Ads {
 
   return {
     available: true,
+    setAudience,
     initialize,
 
     canRequestAds: () => canRequest,

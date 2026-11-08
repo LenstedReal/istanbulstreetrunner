@@ -8,6 +8,8 @@ import type { CustomerInfo } from "react-native-purchases";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ads } from "@/src/ads/ads";
+import { knownAudience, useAudience } from "@/src/age";
+import { nicknameEditable } from "@/src/age-logic";
 import { ApiError } from "@/src/api";
 import { audio, MUSIC_TRACKS } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
@@ -30,6 +32,8 @@ export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const profile = useProfile();
+  // Children keep the random nickname the game gave them (nothing a child types is shown to others).
+  const canEditNick = nicknameEditable(knownAudience(useAudience()));
   const t = useT();
   const lang = useLang();
   // null = not edited, show the saved nickname (no state syncing in an effect).
@@ -292,21 +296,29 @@ export default function SettingsScreen() {
         {/* Nickname */}
         <Text style={styles.section}>{upper(t("settings.nickname"))}</Text>
         <View style={styles.card}>
-          <TextInput
-            testID="settings-nickname-input"
-            value={nick}
-            onChangeText={(v) => {
-              setNick(v);
-              setMsg(null);
-            }}
-            maxLength={16}
-            placeholder={t("settings.nicknamePlaceholder")}
-            placeholderTextColor={colors.muted}
-            style={styles.input}
-            returnKeyType="done"
-            onSubmitEditing={save}
-          />
-          <ChunkyButton testID="settings-save-button" label={t("common.save")} icon="checkmark" disabled={saving || nick.trim() === profile.nickname} onPress={save} />
+          {canEditNick ? (
+            <TextInput
+              testID="settings-nickname-input"
+              value={nick}
+              onChangeText={(v) => {
+                setNick(v);
+                setMsg(null);
+              }}
+              maxLength={16}
+              placeholder={t("settings.nicknamePlaceholder")}
+              placeholderTextColor={colors.muted}
+              style={styles.input}
+              returnKeyType="done"
+              onSubmitEditing={save}
+            />
+          ) : (
+            <Text testID="settings-nickname-fixed" style={[styles.input, styles.fixedNick]}>
+              {profile.nickname}
+            </Text>
+          )}
+          {canEditNick ? (
+            <ChunkyButton testID="settings-save-button" label={t("common.save")} icon="checkmark" disabled={saving || nick.trim() === profile.nickname} onPress={save} />
+          ) : null}
           {msg ? (
             <Text testID="settings-message" style={styles.msg}>
               {msg}
@@ -685,6 +697,7 @@ const useStyles = makeStyles((colors) => ({
     fontSize: 16,
     color: colors.onSurfaceTertiary,
   },
+  fixedNick: { lineHeight: 48 },
   inlineRow: { flexDirection: "row", gap: spacing.sm, alignItems: "center" },
   flex: { flex: 1 },
   msg: { fontFamily: fonts.textBold, fontSize: 13, color: colors.info },

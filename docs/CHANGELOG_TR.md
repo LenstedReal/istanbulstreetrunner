@@ -397,3 +397,18 @@ Bu ortamda **çalıştırılan** testler:
 - **Kazananın arkadaş kodu**: yönetici çıktısında `friend_code` var; `scripts/admin_tools.py --code` ile aynı hesap anında bulunur, binlerce oyuncu arasında aramak gerekmez.
 - **Depo temizliği**: `backend/requirements.txt` (Emergent döneminden kalan, boto3/pandas/jwt gibi kullanılmayan 28 paket; Render `requirements-api.txt`, CI `requirements-dev.txt` kullanır) ve `backend/tests/legacy_remote/` (yalnız `LEGACY_API_URL` verilince çalışan, 1.0.x sunucusuna karşı eski uçtan uca testler; hiç çalıştırılmıyordu) silindi. Diğer her şey (betikler, belgeler, etiketler v2.0.2–v2.0.6) yerinde.
 - **Testler**: `tests/contest.test.ts` görünürlük kuralı (53 test geçti); `backend/tests/api/test_v2.py` inceleme verisi. tsc ve lint temiz. Gerçek cihazda denenmedi.
+
+## 23. Sürüm 2.1.0 (14): Google Play Aile Politikası (karma kitle, 3+)
+
+| | |
+|---|---|
+| Sürüm | **2.1.0**, versionCode **14** |
+| Neden | Oyun 3 yaş ve üzeri herkes için; Play Console'da hedef kitleye 13 yaş altı da seçili kalıyor (Aile Politikası). Karma kitle için Google'ın şartları: tarafsız yaş ekranı, çocuklara yalnız Aile Politikası'na uyan reklam SDK'sı, kişiselleştirilmemiş reklam ve reklam kimliği gönderilmemesi, gizlilik politikasında çocuk verilerinin açıklanması. |
+
+- **Tarafsız yaş ekranı** (`src/components/game/AgeGate.tsx`, `src/age.ts`, `src/age-logic.ts`): açılış ekranından sonra bir kez "Doğum yılın" sorulur. Bu yıldan 100 yıl geriye her yıl listelenir, hiçbiri önceden seçili değildir, hangi cevabın neyi açtığı söylenmez. Yalnız ay/gün sorulmadığı için yaş küçük tarafa yuvarlanır (2013 doğumlu 2026'da 12 sayılır). Doğum yılı saklanmaz; yalnız grup (`child` < 13, `teen` 13–17, `adult` 18+) telefonda `age_group` anahtarında tutulur, sunucuya gitmez, ekran bir daha çıkmaz. Ana menü, yarış başlatma ve reklamlar bu cevap gelene kadar beklemede.
+- **Reklamlar** (`src/ads/ads.native.ts`): cevap gelmeden hiçbir reklam isteği gitmez (`initialize` yaş bilinmeden `false`). `setRequestConfiguration`: çocuk → `tagForChildDirectedTreatment` + `tagForUnderAgeOfConsent` + içerik sınırı **G**; genç → `tagForUnderAgeOfConsent` + **T**; yetişkin → **MA** (önceki gibi). Onay akışı da `tagForUnderAgeOfConsent` ile çağrılır. Google'a göre bu işaretli isteklerde reklam kimliği gönderilmez (GMA SDK 20.6+). AdMob, Aile Politikası'na uyduğunu beyan etmiş bir SDK.
+- **Yarışma 13+**: 13 yaş altı Yarışma kartını ve sekmesini görmez, yarışma verisi de istenmez (`contestAllowed`). Kurallar §6 güncellendi: yaş doğrulaması, 13 altı diskalifiye, 18 altına veli yazılı onayı.
+- **Takma ad**: 13 yaş altı takma adını değiştiremez (Ayarlar'da sabit gösterilir); oyunun verdiği rastgele ad kalır, böylece çocuğun yazdığı hiçbir şey başkalarına görünmez.
+- **Gizlilik politikası ve koşullar** (`legal.json` → `docs/`): "13 yaşından küçüklere yönelik değildir" ifadesi kaldırıldı. §12 Çocuklar yeniden yazıldı (karma kitle, toplanan en az veri, yarışma, reklam, veli başvurusu); §2, §5, §6, §7'ye yaş ekranı, çocuk reklam ayarı, Play ebeveyn denetimi ve yaş grubunun hukuki sebebi eklendi; Kullanım Koşulları §1'e yaş maddesi. `build_legal_pages.py` artık site dizinindeki Yarışma Kuralları bağlantısını da korur.
+- **Mevcut oyuncular**: güncellemeden sonra yaş ekranı bir kez onlara da çıkar; hesap, skor ve anahtarlar değişmez.
+- **Testler**: `tests/age.test.ts` (yaş hesabı, gruplar, tarafsız yıl listesi, saklanan değer, yarışma/takma ad kuralları). Toplam 58 test geçti, tsc ve lint temiz. Sunucu kodu değişmedi. Gerçek cihazda denenmedi.

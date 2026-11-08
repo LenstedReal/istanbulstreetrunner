@@ -1,7 +1,15 @@
+import type { Audience } from "@/src/age-logic";
+
+export type { Audience } from "@/src/age-logic";
+
 export interface Ads {
   /** True when a native ad SDK is available (development/production build). */
   readonly available: boolean;
-  /** Gathers consent (UMP) first; initialises the SDK only if ads may be requested. */
+  /** Must be called before initialize(): children get child-directed, non-personalised, "G"-rated ads
+   *  with no advertising ID; teens non-personalised "T"-rated ads; adults the default. */
+  setAudience: (audience: Audience) => void;
+  /** Gathers consent (UMP) first; initialises the SDK only if ads may be requested. Does nothing
+   *  until setAudience() has run, so no ad request leaves the phone before the age is known. */
   initialize: () => Promise<boolean>;
   /** Consent allows requesting ads (false until initialize() has run). */
   canRequestAds: () => boolean;
@@ -19,6 +27,7 @@ export interface Ads {
 // Web preview: no ads. Callers treat `available === false` as "skip the ad".
 export const ads: Ads = {
   available: false,
+  setAudience() {},
   async initialize() {
     return false;
   },

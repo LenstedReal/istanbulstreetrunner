@@ -5,8 +5,10 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, Share, StyleSheet, Text, TextInput, View, type GestureResponderEvent } from "react-native";
 
 import { ads } from "@/src/ads/ads";
+import { knownAudience, loadAudience, saveAudience, useAudience } from "@/src/age";
 import { audio } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
+import { AgeGate } from "@/src/components/game/AgeGate";
 import { GameOverSheet } from "@/src/components/game/GameOverSheet";
 import { Hud } from "@/src/components/game/Hud";
 import { IntroOverlay } from "@/src/components/game/IntroOverlay";
@@ -72,6 +74,10 @@ export default function GameScreen() {
   const [glReady, setGlReady] = useState(false);
   const [glKey, setGlKey] = useState(0);
   const [introDone, setIntroDone] = useState(false);
+  const audienceState = useAudience();
+  const audience = knownAudience(audienceState);
+  // The menu (and anything that can start a run or an ad) waits for the age screen.
+  const menuReady = introDone && audience !== null;
   const [revives, setRevives] = useState(0);
   const [adBusy, setAdBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; icon: "bulb" | "boat" | "warning" | "flag" } | null>(null);
@@ -139,10 +145,17 @@ export default function GameScreen() {
     }
   }, []);
 
-  // Consent (UMP) and the ad SDK start after the launch screen so the form does not cover it.
   useEffect(() => {
-    if (introDone) void ads.initialize();
-  }, [introDone]);
+    void loadAudience();
+  }, []);
+
+  // Ad settings follow the age group; consent (UMP) and the ad SDK start only after the launch
+  // screen and the age screen, so no ad request leaves the phone before the age is known.
+  useEffect(() => {
+    if (!introDone || audience === null) return;
+    ads.setAudience(audience);
+    void ads.initialize();
+  }, [introDone, audience]);
 
   // Audio: load players once, follow settings.
   useEffect(() => {
@@ -520,7 +533,7 @@ export default function GameScreen() {
         <GLView key={glKey} style={StyleSheet.absoluteFill} onContextCreate={onContextCreate} />
       </View>
 
-      {mode === "menu" && introDone ? (
+      {mode === "menu" && menuReady ? (
         <MainMenu
           nickname={profile.nickname}
           bestScore={profile.bestScore}
@@ -596,7 +609,7 @@ export default function GameScreen() {
         />
       ) : null}
 
-      {mode === "menu" && introDone && profile.account === "conflict" ? (
+      {mode === "menu" && menuReady && profile.account === "conflict" ? (
         <Sheet title={t("account.conflictTitle")} testID="account-conflict-sheet">
           <Text style={styles.body}>{t("account.conflictBody")}</Text>
           <TextInput
@@ -617,7 +630,7 @@ export default function GameScreen() {
         </Sheet>
       ) : null}
 
-      {mode === "menu" && introDone && restoreOpen && profile.account === "online" ? (
+      {mode === "menu" && menuReady && restoreOpen && profile.account === "online" ? (
         <Sheet title={t("recovery.restoreTitle")} testID="restore-sheet">
           <Text style={styles.body}>{t("recovery.restoreBody")}</Text>
           <TextInput
@@ -645,6 +658,8 @@ export default function GameScreen() {
           </SheetActions>
         </Sheet>
       ) : null}
+
+      {introDone && audienceState === "unset" ? <AgeGate onDone={(a) => void saveAudience(a)} /> : null}
 
       {/* Launch screen sits on top of everything until the 3D scene is ready (3–7 s). */}
       {!introDone ? <IntroOverlay ready={glReady && profile.loaded} onDone={() => setIntroDone(true)} /> : null}

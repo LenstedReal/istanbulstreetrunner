@@ -22,6 +22,7 @@ PAGES = {
     "licenses": "licenses.html",
     "deletion": "delete-account.html",
 }
+CONTEST_PAGE = "yarisma.html"
 MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 LINK = re.compile(r"(https?://[^\s)]+|[\w.+-]+@[\w-]+\.[\w.]+)")
 
@@ -109,7 +110,10 @@ def page(key: str, data: dict) -> str:
 
 
 def index(data: dict) -> str:
-    items = "\n".join(f'<li><a href="{PAGES[k]}">{html.escape(data[k]["tr"]["title"])} / {html.escape(data[k]["en"]["title"])}</a></li>' for k in PAGES)
+    links = [(PAGES[k], f'{data[k]["tr"]["title"]} / {data[k]["en"]["title"]}') for k in PAGES]
+    # The contest rules page is written by hand (docs/yarisma.html); keep it listed after the terms.
+    links.insert(2, (CONTEST_PAGE, "Yarışma Kuralları / Contest Rules"))
+    items = "\n".join(f'<li><a href="{href}">{html.escape(title)}</a></li>' for href, title in links)
     return f"""<!doctype html>
 <html lang="tr">
 <head>
