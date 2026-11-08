@@ -412,3 +412,15 @@ Bu ortamda **çalıştırılan** testler:
 - **Gizlilik politikası ve koşullar** (`legal.json` → `docs/`): "13 yaşından küçüklere yönelik değildir" ifadesi kaldırıldı. §12 Çocuklar yeniden yazıldı (karma kitle, toplanan en az veri, yarışma, reklam, veli başvurusu); §2, §5, §6, §7'ye yaş ekranı, çocuk reklam ayarı, Play ebeveyn denetimi ve yaş grubunun hukuki sebebi eklendi; Kullanım Koşulları §1'e yaş maddesi. `build_legal_pages.py` artık site dizinindeki Yarışma Kuralları bağlantısını da korur.
 - **Mevcut oyuncular**: güncellemeden sonra yaş ekranı bir kez onlara da çıkar; hesap, skor ve anahtarlar değişmez.
 - **Testler**: `tests/age.test.ts` (yaş hesabı, gruplar, tarafsız yıl listesi, saklanan değer, yarışma/takma ad kuralları). Toplam 58 test geçti, tsc ve lint temiz. Sunucu kodu değişmedi. Gerçek cihazda denenmedi.
+
+## 24. Herkese açık sayfalar site deposuna taşındı; bu depo gizli
+
+| | |
+|---|---|
+| Sürüm | değişmedi (2.1.0 / 14); yalnız depo düzeni |
+| Neden | Oyun deposu gizli olunca GitHub Pages (ücretsiz planda) kapanır. Play Console, AdMob ve oyunun içindeki adresler değişmemeli. |
+
+- `docs/` altındaki sayfalar (`index`, `privacy-policy`, `terms`, `licenses`, `delete-account`, `yarisma`, `store/play-icon-512.png`) site deposuna, `LenstedReal.github.io/istanbulstreetrunner/` klasörüne taşındı. GitHub Pages'ta kullanıcı sitesi kökten sunulduğu için `https://lenstedreal.github.io/istanbulstreetrunner/...` adresleri **aynen** çalışmaya devam eder; Play'deki gizlilik politikası ve hesap silme adresleri, oyundaki `LEGAL_BASE_URL` ve `CONTEST_RULES_URL`, sitedeki `app-ads.txt` (site kökünde, hep oradaydı) değişmedi.
+- `scripts/build_legal_pages.py` artık yan dizindeki site deposuna yazar (`SITE_REPO` ile başka yol verilebilir); site deposu yoksa açıklayarak durur.
+- `docs/` içinde yalnız bu günlük kaldı.
+- Gizli depoda dikkat: GitHub Actions dakikaları (ayda 2.000) ve artifact depolama (500 MB) sınırlıdır; artifact saklama süresi zaten 7 gün (mapping 30 gün). Eski çalıştırmaları silmek depolamayı boşaltır.

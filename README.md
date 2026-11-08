@@ -11,7 +11,7 @@
 | `frontend/` | Expo SDK 57, React Native, expo-router, three.js (expo-gl, WebGL2) — oyun ve arayüz |
 | `frontend/src/game/` | Motor: sahne, render hattı (ACES, bloom), semtler, engeller, desenler, kalite profilleri |
 | `backend/` | FastAPI + MongoDB (PyMongo Async): hesap, skor, anti-cheat, arkadaşlar, görevler, bulut kayıt |
-| `docs/` | GitHub Pages: gizlilik, kullanım koşulları, lisanslar, hesap silme; `CHANGELOG_TR.md` |
+| `docs/` | `CHANGELOG_TR.md` (ayrıntılı değişiklik günlüğü). Herkese açık sayfalar (gizlilik, koşullar, lisanslar, hesap silme, yarışma kuralları) site deposunda: `LenstedReal.github.io/istanbulstreetrunner/` → https://lenstedreal.github.io/istanbulstreetrunner/ |
 | `scripts/` | Hukuk sayfası üretimi, MongoDB yedek/geri yükleme, göç, AAB doğrulama |
 | `.github/workflows/` | `android-apk.yml` (tsc, lint, test → APK + AAB), `backend.yml` (pytest, gerçek MongoDB) |
 
@@ -38,7 +38,7 @@ cd backend && python -m pytest -q
 - **APK / AAB**: her push'ta GitHub Actions **test** derlemesi alır (Google test reklamları). `vX.Y.Z` etiketi push edilince (etiket `frontend/app.json` sürümüyle aynı olmalı) **üretim** derlemesi alınır: gerçek AdMob reklam birimleri, test modu kapalı; Play'e giden AAB budur (`istanbulstreetrunner-aab-production`). İmza anahtarları repo secret'larında.
 - **Sunucu**: Render (`render.yaml`), `main`'den otomatik dağıtım. Ortam değişkenleri: `MONGO_URL`, `DB_NAME`, isteğe bağlı `ADMIN_SECRET`, `RESERVED_NICKNAMES`, `REVENUECAT_SECRET_KEY`.
 - **Yönetici uçları** (`/api/v2/admin/*`, yalnız `ADMIN_SECRET` tanımlıyken): oyuncu listesi, seçili oyuncuları arşivleyip silme, kayıp hesap için aktarma kodu (`transfer-code`). Ayrıntı: [`docs/CHANGELOG_TR.md`](docs/CHANGELOG_TR.md) §16.
-- **Hukuk sayfaları**: `frontend/src/legal/legal.json` → `python scripts/build_legal_pages.py` → `docs/`.
+- **Hukuk sayfaları**: `frontend/src/legal/legal.json` → `python scripts/build_legal_pages.py` → yan dizindeki `LenstedReal.github.io/istanbulstreetrunner/` (site deposu; commit'leyip gönder).
 - Ayrıntılı değişiklik günlüğü: [`docs/CHANGELOG_TR.md`](docs/CHANGELOG_TR.md).
 
 ## Lisans ve kaynaklar

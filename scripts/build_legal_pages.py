@@ -1,20 +1,29 @@
 #!/usr/bin/env python3
-"""Build the public legal pages in docs/ from frontend/src/legal/legal.json.
+"""Build the public legal pages from frontend/src/legal/legal.json.
 
-The game shows the same JSON in Settings -> Privacy, so the in-game and web texts
-never drift apart. Run after editing the JSON:  python3 scripts/build_legal_pages.py
+The pages are served by the website repository (LenstedReal.github.io) from its
+istanbulstreetrunner/ folder, so the URLs stay https://lenstedreal.github.io/istanbulstreetrunner/...
+while this repository is private. The game shows the same JSON in Settings -> Privacy,
+so the in-game and web texts never drift apart.
+
+Run after editing the JSON, with the website repository checked out next to this one
+(or SITE_REPO=/path/to/LenstedReal.github.io):  python3 scripts/build_legal_pages.py
+Then commit and push the website repository. yarisma.html and store/ live there too.
 """
 from __future__ import annotations
 
 import html
 import json
+import os
 import re
+import sys
 from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "frontend" / "src" / "legal" / "legal.json"
-OUT = ROOT / "docs"
+SITE_REPO = Path(os.environ.get("SITE_REPO") or ROOT.parent / "LenstedReal.github.io")
+OUT = SITE_REPO / "istanbulstreetrunner"
 
 PAGES = {
     "privacy": "privacy-policy.html",
@@ -111,7 +120,7 @@ def page(key: str, data: dict) -> str:
 
 def index(data: dict) -> str:
     links = [(PAGES[k], f'{data[k]["tr"]["title"]} / {data[k]["en"]["title"]}') for k in PAGES]
-    # The contest rules page is written by hand (docs/yarisma.html); keep it listed after the terms.
+    # The contest rules page is written by hand (istanbulstreetrunner/yarisma.html in the site repo); keep it listed after the terms.
     links.insert(2, (CONTEST_PAGE, "Yarışma Kuralları / Contest Rules"))
     items = "\n".join(f'<li><a href="{href}">{html.escape(title)}</a></li>' for href, title in links)
     return f"""<!doctype html>
@@ -138,6 +147,8 @@ def index(data: dict) -> str:
 
 def main() -> None:
     data = json.loads(SRC.read_text(encoding="utf-8"))
+    if not (SITE_REPO / ".git").is_dir():
+        sys.exit(f"website repository not found at {SITE_REPO} (clone LenstedReal.github.io next to this repo or set SITE_REPO)")
     OUT.mkdir(exist_ok=True)
     for key, name in PAGES.items():
         (OUT / name).write_text(page(key, data), encoding="utf-8")
