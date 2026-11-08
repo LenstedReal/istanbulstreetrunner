@@ -318,6 +318,63 @@ async def rank_of(db, doc: dict) -> Optional[int]:
     return higher + 1
 
 
+# ----------------------------------------------------------------- contest (2.0.6)
+# The launch promise: when the player count reaches the goal, the best clean run (no
+# revive) on the day the owner announces wins the prize. Settings live in one document so
+# the owner can set the goal, the official count and the end date without a deploy.
+CONTEST_DEFAULTS: dict[str, Any] = {"goal": 100_000, "enabled": True, "count_override": None, "ends_at": None}
+CONTEST_VISIBLE = {"clean_score": {"$gt": 0}, "deleted_at": None, "hidden": {"$ne": True}}
+CONTEST_COUNT_TTL = timedelta(seconds=60)
+
+
+async def contest_config(db) -> dict:
+    doc = await db.settings.find_one({"_id": "contest"}) or {}
+    return {**CONTEST_DEFAULTS, **{k: doc[k] for k in CONTEST_DEFAULTS if k in doc}}
+
+
+async def set_contest_config(db, changes: dict) -> dict:
+    allowed = {k: v for k, v in changes.items() if k in CONTEST_DEFAULTS}
+    if allowed:
+        await db.settings.update_one({"_id": "contest"}, {"$set": {**allowed, "updated_at": now()}}, upsert=True)
+    return await contest_config(db)
+
+
+async def player_count(db, state=None) -> int:
+    """Accounts that exist (not deleted); cached for a minute because every player asks."""
+    cached = getattr(state, "contest_count", None) if state is not None else None
+    if cached and now() - cached[0] < CONTEST_COUNT_TTL:
+        return cached[1]
+    count = await db.players.count_documents(ACTIVE)
+    if state is not None:
+        state.contest_count = (now(), count)
+    return count
+
+
+def contest_phase(count: int, goal: int, ends_at: Optional[datetime], at: Optional[datetime] = None) -> str:
+    """before: still collecting players; live: goal reached (end date announced or not yet);
+    ended: the announced end date has passed."""
+    at = at or now()
+    ends_at = aware(ends_at)
+    if ends_at and at >= ends_at:
+        return "ended"
+    if ends_at or count >= goal:
+        return "live"
+    return "before"
+
+
+async def contest_top(db, limit: int) -> list[dict]:
+    cursor = db.players.find(CONTEST_VISIBLE).sort([("clean_score", -1), ("clean_at", 1), ("_id", 1)]).limit(limit)
+    return await cursor.to_list(limit)
+
+
+async def contest_rank_of(db, doc: dict) -> Optional[int]:
+    cs = int(doc.get("clean_score", 0))
+    if cs <= 0 or doc.get("hidden"):
+        return None
+    higher = await db.players.count_documents({**CONTEST_VISIBLE, "clean_score": {"$gt": cs}})
+    return higher + 1
+
+
 # ----------------------------------------------------------------- presence
 async def touch_presence(db, player_id: str) -> None:
     await db.presence.update_one({"player_id": player_id}, {"$set": {"last_seen": now()}}, upsert=True)
@@ -405,16 +462,22 @@ async def blocked_list(db, me_id: str) -> list[dict]:
 
 
 # ----------------------------------------------------------------- runs
-async def record_score(db, doc: dict, score: int, coins: int) -> bool:
-    """Apply an accepted run to the player; True when it is a new record."""
-    before = await db.players.find_one_and_update(
-        {"_id": doc["_id"]},
-        {"$max": {"high_score": score}, "$inc": {"total_coins": coins, "runs": 1}, "$set": {"updated_at": now()}},
-        return_document=ReturnDocument.BEFORE,
-    )
+async def record_score(db, doc: dict, score: int, coins: int, revives: Optional[int] = None) -> bool:
+    """Apply an accepted run to the player; True when it is a new record.
+
+    A run without a revive (`revives == 0`) also counts for the contest ranking
+    (`clean_score`): paid keys buy revives, so the prize ranking only looks at runs that
+    used none. A 1.0.x submission does not say, so it never changes `clean_score`."""
+    update: dict = {"$max": {"high_score": score}, "$inc": {"total_coins": coins, "runs": 1}, "$set": {"updated_at": now()}}
+    clean = revives == 0
+    if clean:
+        update["$max"]["clean_score"] = score
+    before = await db.players.find_one_and_update({"_id": doc["_id"]}, update, return_document=ReturnDocument.BEFORE)
     new_record = bool(before) and score > int(before.get("high_score", 0))
     if new_record:
         await db.players.update_one({"_id": doc["_id"], "high_score": score}, {"$set": {"best_at": now()}})
+    if clean and bool(before) and score > int(before.get("clean_score", 0)):
+        await db.players.update_one({"_id": doc["_id"], "clean_score": score}, {"$set": {"clean_at": now()}})
     return new_record
 
 
@@ -476,7 +539,7 @@ async def finish_run(db, doc: dict, run_id: str, payload: dict) -> dict:
     accepted = not reasons
     new_record = False
     if accepted:
-        new_record = await record_score(db, doc, report.score, report.coins)
+        new_record = await record_score(db, doc, report.score, report.coins, report.revives)
         stats = missions.clamp_stats(payload.get("stats"), report.distance)
         await apply_missions(db, player_id, missions.RunStats(distance=report.distance, coins=report.coins, **stats))
     else:

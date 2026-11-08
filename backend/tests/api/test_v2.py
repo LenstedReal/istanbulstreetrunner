@@ -339,3 +339,65 @@ def test_admin_transfer_code_recovers_a_lost_account(make_client):
         assert r.status_code == 200 and r.json()["player"]["id"] == old["id"]
     # Without ADMIN_SECRET the route does not exist.
     assert client.post("/api/v2/admin/transfer-code", json={"friend_code": old["friend_code"]}, headers={"X-Admin-Secret": secret}).status_code == 404
+
+
+# ----------------------------------------------------------------- contest (2.0.6)
+def test_contest_counts_players_and_ranks_clean_runs_only(client, raw_db):
+    """The launch contest: progress is the number of accounts; the ranking only looks at
+    runs without a revive, so keys (bought or earned) cannot buy a place."""
+    c = client.get("/api/v2/contest")
+    assert c.status_code == 200, c.text
+    body = c.json()
+    assert body["goal"] == 100_000 and body["unit"] == "players" and body["phase"] == "before" and body["top"] == []
+
+    token, _ = v2_player(client, "Temiz Koşucu")
+    other, _ = v2_player(client, "Devamlı Koşucu")
+    play(client, raw_db, token, score=1200, coins=100, distance=1100, seconds=50)
+    play(client, raw_db, other, score=1700, coins=200, distance=1500, seconds=60, revives=1)  # revived: higher but not clean
+    play(client, raw_db, other, score=900, coins=90, distance=800, seconds=40)
+
+    board = client.get("/api/v2/leaderboard").json()
+    assert [p["nickname"] for p in board["top"]] == ["Devamlı Koşucu", "Temiz Koşucu"]  # world board: all runs
+
+    client.app.state.contest_count = None  # the player count is cached for a minute
+    c = client.get("/api/v2/contest", headers=auth(other)).json()
+    assert c["count"] == 2
+    assert [(r["nickname"], r["score"]) for r in c["top"]] == [("Temiz Koşucu", 1200), ("Devamlı Koşucu", 900)]
+    assert c["me"]["rank"] == 2 and c["me"]["score"] == 900 and c["me"]["is_me"] is True
+    assert c["top"][1]["is_me"] is True
+
+
+def test_admin_contest_controls_goal_count_and_end_date(make_client):
+    import uuid
+
+    from app.config import Settings
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    secret = "test-admin-secret-" + uuid.uuid4().hex
+    v2_player_on(make_client, "Yarışmacı")
+    client = make_client.last
+    settings = Settings(
+        mongo_url=client.app.state.settings.mongo_url,
+        db_name=client.app.state.settings.db_name,
+        allowed_origins=(),
+        rate_limit_enabled=False,
+        presence_enabled=False,
+        admin_secret=secret,
+    )
+    assert client.post("/api/v2/admin/contest", json={"goal": 5}).status_code == 404  # no secret configured here
+    with TestClient(create_app(settings)) as admin:
+        head = {"X-Admin-Secret": secret}
+        assert admin.post("/api/v2/admin/contest", json={"goal": 5}).status_code == 401
+        cfg = admin.post("/api/v2/admin/contest", json={"goal": 5, "count_override": 7}, headers=head).json()
+        assert cfg["goal"] == 5 and cfg["count_override"] == 7 and cfg["players"] == 1 and cfg["phase"] == "live"
+        pub = admin.get("/api/v2/contest").json()
+        assert pub["count"] == 7 and pub["unit"] == "installs" and pub["phase"] == "live" and pub["ends_at"] is None
+        # The end date is announced; once it passes the contest is over.
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        cfg = admin.post("/api/v2/admin/contest", json={"ends_at": past}, headers=head).json()
+        assert cfg["phase"] == "ended"
+        cfg = admin.post("/api/v2/admin/contest", json={"clear_ends_at": True, "clear_count_override": True}, headers=head).json()
+        assert cfg["count_override"] is None and cfg["ends_at"] is None and cfg["phase"] == "before"
+        pub = admin.get("/api/v2/contest").json()
+        assert pub["count"] == 1 and pub["unit"] == "players"

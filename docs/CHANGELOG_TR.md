@@ -351,3 +351,18 @@ Bu ortamda **çalıştırılan** testler:
 - **Reklam yeniden deneme** (`src/ads/ads.native.ts`): açılışta rıza/SDK başlatması başarısız olduysa (internet yok, rıza bilgisi alınamadı) reklam artık bir sonraki istekte yeniden başlatılır; eskiden oyun yeniden açılana kadar reklam hiç gelmiyordu. "Reklam izle" basıldığında SDK gerekirse o anda başlatılır. Oyun sonunda geçiş reklamı yüklü değilse (doldurulamadı) bir sonraki oyun sonu için yeniden istenir. Devam ekranı reklam gelmezse artık "Şu an reklam yok. Anahtar kullan ya da tekrar dene." der; anahtar gitmez.
 - **Değişmeyen davranış**: Bu derleme gerçek AdMob reklam birimlerini kullanır. Reklamın gelmemesinin asıl sebebi kodda değil, AdMob tarafında olabilir: uygulama henüz mağazaya bağlanmadığından doldurma düşük; AdMob'a eklenen test cihazının etkili olması 1 saate (bazen 24 saate) kadar sürer. Cihaz günlüğü bu ortamdan okunamadı.
 - **Testler**: `tests/premium.test.ts` (yenileme/iptal durumu, tarih biçimi). `tsc`, lint ve 47 birim testi geçti. Gerçek cihazda denenmedi.
+
+## 20. Sürüm 2.0.6 (11): iPhone 17 Pro Max yarışması
+
+| | |
+|---|---|
+| Sürüm | **2.0.6**, versionCode **11** |
+| Neden | Yayın sözü: oyun 100.000 oyuncuya ulaşırsa yarışma sıralamasının birincisine iPhone 17 Pro Max. Söz oyunun içinde görünür olmalı: hedefe ne kadar kaldığı, ne zaman başladığı, kimin önde olduğu. |
+
+- **Sıralama ekranı → Dünya sekmesinin üstünde yarışma kartı**: altın çerçeveli telefon çizimi (markasız, kupa ve "1." ile), yeşil ilerleme çizgisi, "12.345 / 100.000 oyuncu", durum satırı ve iki bağlantı: "Yarışma sıralaması" ve "Kurallar". Yeni **Yarışma** sekmesi yarışma sıralamasını listeler (`src/components/ContestCard.tsx`, `app/leaderboard.tsx`).
+- **Yarışma sıralaması = devamsız koşular.** Anahtar satın alınabildiği için (abonelik 50 anahtar verir) ödül sıralaması yalnız devam hakkı kullanılmadan biten koşuların en iyi skoruna bakar; böylece parayla avantaj alınmaz ve Google Play'in "para karşılığı ödül" kuralına yaklaşılmaz. Sunucu her kabul edilen koşuda `revives == 0` ise `players.clean_score` / `clean_at` günceller (`services.record_score`). Genel "Dünya" sıralaması değişmedi.
+- **Sunucu**: `GET /api/v2/contest` (herkese açık; token varsa kendi satırı da gelir): hedef, sayı, birim, aşama (`before` / `live` / `ended`), bitiş tarihi, ilk 50. Sayı = silinmemiş hesap sayısı (1 dakika önbellek). Yönetici: `GET/POST /api/v2/admin/contest` ile hedef, resmi Play indirme sayısı (`count_override`), bitiş tarihi (`ends_at`) ve `enabled`; `settings` koleksiyonunda `_id: "contest"`. Yeni dizin `players (clean_score, clean_at)`.
+- **Aşama kuralı**: hedefe ulaşılınca `live` (bitiş tarihi duyurulmamışsa kart "bitiş tarihi yakında duyurulacak" der); yönetici `ends_at` verince kart tarihi gösterir; tarih geçince `ended`.
+- **Kurallar sayfası** `docs/yarisma.html` (TR + EN): ücretsiz katılım, beceri yarışması (çekiliş değil), devamsız koşu kuralı, 14 gün önceden bitiş duyurusu, hile = diskalifiye, 18 yaş altı için veli, Apple ve Google'ın tarafı olmadığı, teslimat. Oyundaki "Kurallar" bağlantısı buraya gider.
+- **Yönetici kullanımı** (yayın sonrası): hedefe ulaşınca `POST /api/v2/admin/contest {"ends_at": "2027-02-01T18:00:00+03:00"}`; resmi Play sayısını göstermek için `{"count_override": 123456}`; yarışmayı gizlemek için `{"enabled": false}`.
+- **Testler**: `tests/contest.test.ts` (ilerleme ve aşama okuma), `backend/tests/unit/test_contest.py` (aşama kuralı), `backend/tests/api/test_v2.py` (devamsız sıralama, yönetici kontrolleri; CI'da gerçek MongoDB ile). Ön yüz: tsc, lint, 51 birim testi geçti. Sunucu testleri yalnız CI'da koşar. Gerçek cihazda denenmedi.

@@ -65,6 +65,27 @@ export interface LeaderboardOut {
   me: PublicPlayer | null;
 }
 
+/** Launch contest (2.0.6): one row = a player's best run without a revive. */
+export interface ContestRow {
+  public_id: string;
+  nickname: string;
+  score: number;
+  rank: number | null;
+  is_me: boolean;
+}
+
+export interface ContestOut {
+  enabled: boolean;
+  goal: number;
+  count: number;
+  /** "players": accounts counted by the server; "installs": the official Play number the owner entered. */
+  unit: "players" | "installs";
+  phase: "before" | "live" | "ended";
+  ends_at: string | null;
+  top: ContestRow[];
+  me: ContestRow | null;
+}
+
 export interface RunStartOut {
   run_id: string;
   seed: number;
@@ -263,6 +284,8 @@ export const api = {
   report: (publicId: string, reason: "nickname" | "cheating" | "other") =>
     request<{ ok: boolean }>("/v2/reports", { method: "POST", ...json({ public_id: publicId, reason }) }),
   leaderboardV2: (limit = 50) => request<LeaderboardOut>(`/v2/leaderboard?limit=${limit}`),
+  // Public: works without an account too; with a token the own row comes back.
+  contest: (limit = 50) => request<ContestOut>(`/v2/contest?limit=${limit}`),
   heartbeat: () => request<{ online: number }>("/v2/me/heartbeat", { method: "POST" }, { timeoutMs: 10_000 }),
   leave: () => request<{ ok: boolean }>("/v2/me/heartbeat", { method: "DELETE" }, { timeoutMs: 8_000 }),
   online: () => request<{ online: number }>("/v2/online", {}, { auth: false }),

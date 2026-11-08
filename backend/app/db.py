@@ -17,6 +17,8 @@ INDEXES: list[tuple[str, object, dict]] = [
     # key the first time they rename, so the index stays sparse.
     ("players", "nickname_key", {"unique": True, "sparse": True}),
     ("players", [("high_score", -1), ("best_at", 1)], {}),
+    # 2.0.6: contest ranking (best run without a revive)
+    ("players", [("clean_score", -1), ("clean_at", 1)], {}),
     ("friendships", "friend_id", {}),
     ("credentials", "token_hash", {"unique": True}),
     ("credentials", "player_id", {}),

@@ -9,6 +9,8 @@ from .deps import client_ip, get_db, limit, optional_player, require_player
 from .models import (
     AuthOut,
     ClaimIn,
+    ContestOut,
+    ContestRow,
     FriendAdd,
     FriendsOutV2,
     GrantOut,
@@ -292,6 +294,38 @@ async def leaderboard(request: Request, count: int = Query(50, alias="limit")):
         await services.ensure_public_id(db, me_doc)
         me_row = services.public_out(me_doc, rank=await services.rank_of(db, me_doc), is_me=True)
     return LeaderboardOut(top=top, me=me_row)
+
+
+def _contest_row(doc: dict, *, rank: int | None, is_me: bool) -> ContestRow:
+    return ContestRow(public_id=doc.get("public_id", ""), nickname=doc.get("nickname", ""), score=int(doc.get("clean_score", 0)), rank=rank, is_me=is_me)
+
+
+@router.get("/contest", response_model=ContestOut)
+async def contest(request: Request, count: int = Query(50, alias="limit")):
+    """Launch contest: progress towards the player goal and the ranking of clean runs.
+    Public (no token needed); with a token the caller's own row is included."""
+    db = get_db(request)
+    cfg = await services.contest_config(db)
+    override = cfg.get("count_override")
+    total = int(override) if override is not None else await services.player_count(db, request.app.state)
+    me_doc = await optional_player(request)
+    docs = await services.contest_top(db, max(1, min(count, 100)))
+    await services.ensure_public_ids(db, docs)
+    top = [_contest_row(d, rank=i + 1, is_me=bool(me_doc) and d["_id"] == me_doc["_id"]) for i, d in enumerate(docs)]
+    me_row = None
+    if me_doc:
+        await services.ensure_public_id(db, me_doc)
+        me_row = _contest_row(me_doc, rank=await services.contest_rank_of(db, me_doc), is_me=True)
+    return ContestOut(
+        enabled=bool(cfg["enabled"]),
+        goal=int(cfg["goal"]),
+        count=total,
+        unit="installs" if override is not None else "players",
+        phase=services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at")),
+        ends_at=services.aware(cfg.get("ends_at")),
+        top=top,
+        me=me_row,
+    )
 
 
 # ----------------------------------------------------------------- presence

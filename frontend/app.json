@@ -2,7 +2,7 @@
   "expo": {
     "name": "Istanbul Street Runner",
     "slug": "frontend",
-    "version": "2.0.5",
+    "version": "2.0.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "istanbulrunner",
@@ -21,7 +21,7 @@
         "android.permission.VIBRATE",
         "com.android.vending.BILLING"
       ],
-      "versionCode": 10,
+      "versionCode": 11,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW",

@@ -215,3 +215,26 @@ class HeartbeatOut(BaseModel):
 class MetaOut(BaseModel):
     api: int
     features: dict[str, bool]
+
+
+class ContestRow(BaseModel):
+    """One contest ranking row: the player's best run without a revive."""
+
+    public_id: str
+    nickname: str
+    score: int
+    rank: Optional[int] = None
+    is_me: bool = False
+
+
+class ContestOut(BaseModel):
+    enabled: bool
+    goal: int
+    count: int
+    # "players": accounts counted by the server; "installs": the official number the owner entered.
+    unit: str
+    # before | live | ended
+    phase: str
+    ends_at: Optional[datetime] = None
+    top: list[ContestRow]
+    me: Optional[ContestRow] = None

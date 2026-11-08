@@ -6,14 +6,15 @@ import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, Vi
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { api, ApiError, type PlayerOut, type PublicPlayer } from "@/src/api";
+import { api, ApiError, type ContestRow, type PlayerOut, type PublicPlayer } from "@/src/api";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
+import { ContestCard } from "@/src/components/ContestCard";
 import { fmt, shortDate, useT } from "@/src/i18n";
 import { useProfile } from "@/src/profile";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
-type Tab = "local" | "friends" | "global";
+type Tab = "local" | "friends" | "global" | "contest";
 
 interface Row {
   key: string;
@@ -72,6 +73,13 @@ export default function LeaderboardScreen() {
     },
     enabled: tab === "global" && (v2 || legacy),
   });
+  // Launch contest: public endpoint, so it also works before the account exists.
+  const contestQ = useQuery({
+    queryKey: ["contest"],
+    queryFn: () => api.contest(50),
+    enabled: tab === "global" || tab === "contest",
+    staleTime: 60_000,
+  });
 
   // Legacy server only: the stored id no longer exists -> recreate the online profile.
   useEffect(() => {
@@ -86,6 +94,7 @@ export default function LeaderboardScreen() {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["friends"] });
     void qc.invalidateQueries({ queryKey: ["leaderboard"] });
+    void qc.invalidateQueries({ queryKey: ["contest"] });
   };
 
   const addFriend = useMutation({
@@ -137,16 +146,24 @@ export default function LeaderboardScreen() {
         }))
       : tab === "friends"
         ? (friendsQ.data ?? [])
-        : (globalQ.data ?? []);
+        : tab === "contest"
+          ? contestRows(contestQ.data, t("board.cleanRun"))
+          : (globalQ.data ?? []);
 
-  const query = tab === "friends" ? friendsQ : globalQ;
+  const query = tab === "friends" ? friendsQ : tab === "contest" ? contestQ : globalQ;
   const loading = tab !== "local" && query.isLoading;
-  const error = tab !== "local" && (query.isError || (!v2 && !legacy));
+  // The contest list is public: no account needed, only the connection.
+  const error = tab !== "local" && (query.isError || (tab !== "contest" && !v2 && !legacy));
   const tabs: { key: Tab; label: string }[] = [
     { key: "local", label: t("board.local") },
     { key: "friends", label: t("board.friends") },
     { key: "global", label: t("board.world") },
+    { key: "contest", label: t("board.contest") },
   ];
+  const contestHeader =
+    tab === "global" || tab === "contest" ? (
+      <ContestCard info={contestQ.data} loading={contestQ.isLoading} error={contestQ.isError} onBoard={tab === "global" ? () => setTab("contest") : undefined} />
+    ) : null;
 
   return (
     <View style={styles.root} testID="leaderboard-screen">
@@ -249,10 +266,13 @@ export default function LeaderboardScreen() {
             keyExtractor={(r) => r.key}
             contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + spacing.xl }]}
             keyboardShouldPersistTaps="handled"
+            ListHeaderComponent={contestHeader}
             ListEmptyComponent={
               <View style={styles.center} testID="leaderboard-empty">
-                <Ionicons name={tab === "local" ? "flag-outline" : "people-outline"} size={40} color={colors.muted} />
-                <Text style={styles.emptyText}>{tab === "local" ? t("board.emptyLocal") : tab === "friends" ? t("board.emptyFriends") : t("board.emptyWorld")}</Text>
+                <Ionicons name={tab === "local" ? "flag-outline" : tab === "contest" ? "trophy-outline" : "people-outline"} size={40} color={colors.muted} />
+                <Text style={styles.emptyText}>
+                  {tab === "local" ? t("board.emptyLocal") : tab === "friends" ? t("board.emptyFriends") : tab === "contest" ? t("board.emptyContest") : t("board.emptyWorld")}
+                </Text>
               </View>
             }
             renderItem={({ item }) => (
@@ -285,6 +305,15 @@ function fromPublic(p: PublicPlayer, friend: boolean): Row {
     ref: p.public_id,
     friend: friend && !p.is_me,
   };
+}
+
+/** Contest ranking rows: best run without a revive; the own row is appended when outside the top. */
+function contestRows(out: { top: ContestRow[]; me: ContestRow | null } | undefined, sub: string): Row[] {
+  if (!out) return [];
+  const row = (p: ContestRow): Row => ({ key: p.public_id || p.nickname, rank: p.rank ?? 0, name: p.nickname, score: p.score, sub, isMe: p.is_me, ref: p.public_id || undefined });
+  const rows = out.top.map(row);
+  if (out.me && out.me.rank && !out.top.some((p) => p.is_me)) rows.push({ ...row(out.me), key: "me", ownExtra: true });
+  return rows;
 }
 
 function fromLegacy(p: PlayerOut, friend: boolean): Row {

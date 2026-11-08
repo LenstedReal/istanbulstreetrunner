@@ -24,8 +24,7 @@ export function legalUpdated(doc: LegalDoc): string {
   return own?.updated ?? legal.updated;
 }
 export const LEGAL_CONTACT: string = legal.contact;
-/** Public pages (GitHub Pages of the repository's docs/ folder). */
-export const LEGAL_BASE_URL = (process.env.EXPO_PUBLIC_LEGAL_BASE_URL?.trim() || "https://lenstedreal.github.io/istanbulstreetrunner").replace(/\/$/, "");
+export { LEGAL_BASE_URL } from "./base";
 
 export const LEGAL_PAGES: Record<LegalDoc, string> = {
   privacy: "privacy-policy.html",

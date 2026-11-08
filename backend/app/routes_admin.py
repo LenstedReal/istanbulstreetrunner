@@ -214,3 +214,70 @@ async def restore_world(body: RestoreIn, request: Request):
                 await db[coll].insert_one(doc)
     await services.audit(db, "admin_restore", restored=restored, archive=body.archive_id)
     return {"ok": True, "restored_players": restored}
+
+
+# ----------------------------------------------------------------- contest (2.0.6)
+class ContestIn(BaseModel):
+    """Launch contest controls. Only the fields given change; `clear_*` removes a value.
+    `count_override` is the official Google Play install count (shown instead of the
+    server's player count); `ends_at` is the end date announced once the goal is reached."""
+
+    goal: int | None = Field(default=None, ge=1, le=100_000_000)
+    count_override: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    clear_count_override: bool = False
+    ends_at: datetime | None = None
+    clear_ends_at: bool = False
+    enabled: bool | None = None
+
+
+class ContestConfigOut(BaseModel):
+    goal: int
+    enabled: bool
+    count_override: int | None = None
+    ends_at: datetime | None = None
+    players: int
+    phase: str
+
+
+async def _contest_out(db, request: Request) -> ContestConfigOut:
+    cfg = await services.contest_config(db)
+    players = await db.players.count_documents(services.ACTIVE)
+    total = int(cfg["count_override"]) if cfg.get("count_override") is not None else players
+    return ContestConfigOut(
+        goal=int(cfg["goal"]),
+        enabled=bool(cfg["enabled"]),
+        count_override=cfg.get("count_override"),
+        ends_at=services.aware(cfg.get("ends_at")),
+        players=players,
+        phase=services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at")),
+    )
+
+
+@router.get("/contest", response_model=ContestConfigOut)
+async def get_contest(request: Request):
+    _require_admin(request)
+    return await _contest_out(get_db(request), request)
+
+
+@router.post("/contest", response_model=ContestConfigOut)
+async def set_contest(body: ContestIn, request: Request):
+    _require_admin(request)
+    db = get_db(request)
+    changes: dict[str, Any] = {}
+    if body.goal is not None:
+        changes["goal"] = body.goal
+    if body.clear_count_override:
+        changes["count_override"] = None
+    elif body.count_override is not None:
+        changes["count_override"] = body.count_override
+    if body.clear_ends_at:
+        changes["ends_at"] = None
+    elif body.ends_at is not None:
+        changes["ends_at"] = services.aware(body.ends_at)
+    if body.enabled is not None:
+        changes["enabled"] = body.enabled
+    await services.set_contest_config(db, changes)
+    # The public endpoint caches the player count for a minute; a changed override must show at once.
+    request.app.state.contest_count = None
+    await services.audit(db, "admin_contest", **{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in changes.items()})
+    return await _contest_out(db, request)
