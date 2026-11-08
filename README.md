@@ -1,6 +1,6 @@
 # Istanbul Street Runner
 
-İstanbul sokaklarında geçen sonsuz koşu oyunu. Android (Google Play), sürüm **2.0.7 (12)**, paket `com.lenstedreal.istanbulrunner`.
+İstanbul sokaklarında geçen sonsuz koşu oyunu. Android (Google Play), sürüm **2.0.9 (13)**, paket `com.lenstedreal.istanbulrunner`.
 
 İstiklal'den Boğaz'a beş semt, her semt bir seviye. Tramvaydan kaç, simit arabasının üstünden atla, martıya simidini kaptırma.
 

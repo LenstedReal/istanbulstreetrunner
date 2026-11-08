@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, ApiError, type ContestRow, type PlayerOut, type PublicPlayer } from "@/src/api";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
 import { ContestCard } from "@/src/components/ContestCard";
+import { contestVisible } from "@/src/contest";
 import { fmt, shortDate, useT } from "@/src/i18n";
 import { useProfile } from "@/src/profile";
 import { makeStyles, useTheme } from "@/src/theme";
@@ -42,7 +43,7 @@ export default function LeaderboardScreen() {
   const profile = useProfile();
   const t = useT();
   const qc = useQueryClient();
-  const [tab, setTab] = useState<Tab>("local");
+  const [wantedTab, setTab] = useState<Tab>("local");
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
@@ -50,6 +51,18 @@ export default function LeaderboardScreen() {
   const v2 = profile.account === "online";
   const legacy = profile.account === "legacy";
   const playerId = profile.playerId;
+
+  // Launch contest: public endpoint, so it also works before the account exists.
+  const contestQ = useQuery({
+    queryKey: ["contest"],
+    queryFn: () => api.contest(50),
+    enabled: wantedTab === "global" || wantedTab === "contest",
+    staleTime: 60_000,
+  });
+  // After the announced end the contest disappears (only the winner keeps the claim panel);
+  // a hidden contest tab falls back to the world list without touching state.
+  const showContest = contestVisible(contestQ.data);
+  const tab: Tab = wantedTab === "contest" && !showContest ? "global" : wantedTab;
 
   const friendsQ = useQuery({
     queryKey: ["friends", v2 ? "v2" : playerId],
@@ -72,13 +85,6 @@ export default function LeaderboardScreen() {
       return (await api.leaderboard(playerId)).map((p) => fromLegacy(p, false));
     },
     enabled: tab === "global" && (v2 || legacy),
-  });
-  // Launch contest: public endpoint, so it also works before the account exists.
-  const contestQ = useQuery({
-    queryKey: ["contest"],
-    queryFn: () => api.contest(50),
-    enabled: tab === "global" || tab === "contest",
-    staleTime: 60_000,
   });
 
   // Legacy server only: the stored id no longer exists -> recreate the online profile.
@@ -158,10 +164,10 @@ export default function LeaderboardScreen() {
     { key: "local", label: t("board.local") },
     { key: "friends", label: t("board.friends") },
     { key: "global", label: t("board.world") },
-    { key: "contest", label: t("board.contest") },
+    ...(showContest ? [{ key: "contest" as Tab, label: t("board.contest") }] : []),
   ];
   const contestHeader =
-    tab === "global" || tab === "contest" ? (
+    showContest && (tab === "global" || tab === "contest") ? (
       <ContestCard info={contestQ.data} loading={contestQ.isLoading} error={contestQ.isError} onBoard={tab === "global" ? () => setTab("contest") : undefined} />
     ) : null;
 

@@ -163,7 +163,6 @@ export const tr = {
   "contest.rules": "Kurallar",
   "contest.board": "Yarışma sıralaması",
   "contest.offline": "Yarışma bilgisi için internet gerekiyor.",
-  "contest.winner": "Kazanan: {name} ({score} puan). Tebrikler!",
   "contest.youWon": "Tebrikler, kazandın! 🎉",
   "contest.youWonBody": "Ödülünü almak için aşağıdaki talep kodunla bize yaz. Ad, soyad ve teslimat adresini e-postaya yaz; oyun bu bilgileri tutmaz. Bu kod yalnız senin ekranında görünür, kimseyle paylaşma.",
   "contest.writeUs": "Bize yaz",

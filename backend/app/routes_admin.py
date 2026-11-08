@@ -232,12 +232,33 @@ class ContestIn(BaseModel):
     clear_winner: bool = False
 
 
+class ContestRunOut(BaseModel):
+    """One of the winner's recent runs, for the owner's cheat review before the prize."""
+
+    started_at: datetime | None = None
+    score: int = 0
+    distance: int = 0
+    duration_ms: int = 0
+    revives: int = 0
+    district: str | None = None
+    accepted: bool = True
+    reasons: list[str] = Field(default_factory=list)
+    client_version: str | None = None
+
+
 class ContestWinnerOut(BaseModel):
     public_id: str
     nickname: str
+    # The friend code is what scripts/admin_tools.py takes (--code), so the winner is found at once.
+    friend_code: str = ""
     score: int
     claim_code: str
     decided_at: datetime | None = None
+    # Review material: account age, run count, anti-cheat flags and the last runs.
+    created_at: datetime | None = None
+    runs: int = 0
+    flags: int = 0
+    recent_runs: list[ContestRunOut] = Field(default_factory=list)
 
 
 class ContestConfigOut(BaseModel):
@@ -257,11 +278,36 @@ async def _contest_out(db, request: Request) -> ContestConfigOut:
     total = int(cfg["count_override"]) if cfg.get("count_override") is not None else players
     phase = services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at"))
     rec = await services.decide_contest_winner(db, cfg) if phase == "ended" else None
-    winner = (
-        ContestWinnerOut(public_id=rec.get("public_id", ""), nickname=rec.get("nickname", ""), score=int(rec.get("score", 0)), claim_code=str(rec.get("claim_code", "")), decided_at=services.aware(rec.get("decided_at")))
-        if rec
-        else None
-    )
+    winner = None
+    if rec:
+        player = await services.find_player(db, rec.get("player_id", "")) if security.is_object_id(rec.get("player_id", "")) else None
+        cursor = db.runs.find({"player_id": rec.get("player_id", ""), "status": "finished"}, {"started_at": 1, "score": 1, "distance": 1, "duration_ms": 1, "revives": 1, "district": 1, "result": 1, "client_version": 1}).sort([("started_at", -1)]).limit(30)
+        recent = [
+            ContestRunOut(
+                started_at=services.aware(r.get("started_at")),
+                score=int(r.get("score", 0)),
+                distance=int(r.get("distance", 0)),
+                duration_ms=int(r.get("duration_ms", 0)),
+                revives=int(r.get("revives", 0)),
+                district=r.get("district"),
+                accepted=bool((r.get("result") or {}).get("accepted", True)),
+                reasons=list((r.get("result") or {}).get("reasons", [])),
+                client_version=r.get("client_version"),
+            )
+            for r in await cursor.to_list(30)
+        ]
+        winner = ContestWinnerOut(
+            public_id=rec.get("public_id", ""),
+            nickname=rec.get("nickname", ""),
+            friend_code=str((player or {}).get("friend_code", "")),
+            score=int(rec.get("score", 0)),
+            claim_code=str(rec.get("claim_code", "")),
+            decided_at=services.aware(rec.get("decided_at")),
+            created_at=services.aware((player or {}).get("created_at")),
+            runs=int((player or {}).get("runs", 0)),
+            flags=int((player or {}).get("flags", 0)),
+            recent_runs=recent,
+        )
     return ContestConfigOut(
         goal=int(cfg["goal"]),
         enabled=bool(cfg["enabled"]),

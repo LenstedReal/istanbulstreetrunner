@@ -4,7 +4,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-DEFAULT_ORIGINS = ("http://localhost:8081", "http://localhost:19006", "http://127.0.0.1:8081")
+# The game site reads the public contest state (to show "the contest has ended") from the browser.
+DEFAULT_ORIGINS = ("http://localhost:8081", "http://localhost:19006", "http://127.0.0.1:8081", "https://lenstedreal.github.io")
 
 
 def _flag(name: str, default: bool) -> bool:

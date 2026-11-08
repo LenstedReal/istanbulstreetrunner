@@ -437,6 +437,9 @@ def test_contest_winner_is_decided_once_and_only_they_see_the_claim_code(make_cl
         cfg = admin.post("/api/v2/admin/contest", json={"ends_at": past}, headers=head).json()
         assert cfg["phase"] == "ended" and cfg["winner"]["nickname"] == "Şampiyon" and len(cfg["winner"]["claim_code"]) == 8
         code = cfg["winner"]["claim_code"]
+        # Review material for the owner: the winner's runs, all accepted, none revived.
+        assert cfg["winner"]["runs"] == 1 and cfg["winner"]["flags"] == 0 and len(cfg["winner"]["friend_code"]) == 6
+        assert [(r["score"], r["revives"], r["accepted"]) for r in cfg["winner"]["recent_runs"]] == [(1200, 0, True)]
 
         mine = client.get("/api/v2/contest", headers=auth(winner_token)).json()
         assert mine["phase"] == "ended" and mine["winner"]["is_me"] is True and mine["winner"]["claim_code"] == code

@@ -22,15 +22,18 @@ section.lang { margin-top:32px; }
 a { color:var(--link); overflow-wrap:anywhere; }
 .switch { font-size:.9rem; }
 footer { margin-top:40px; color:var(--muted); font-size:.85rem; }
+.ended { display:none; background:var(--brand); color:#fff; border-radius:12px; padding:12px 16px; margin:16px 0 0; font-weight:700; }
+.ended.show { display:block; }
 </style>
 </head>
 <body>
 <main>
 <header class="top"><a class="brand" href="index.html">Istanbul Street Runner</a><nav><a href="privacy-policy.html">Gizlilik Politikası</a> <a href="terms.html">Kullanım Koşulları</a> <a href="licenses.html">Lisanslar ve kaynaklar</a> <a href="delete-account.html">Hesap silme</a></nav></header>
 <p class="switch"><a href="#tr">Türkçe</a> · <a href="#en">English</a></p>
+<div class="ended" id="ended" role="status">Yarışma sona erdi. Bu sayfa kuralların kaydı olarak duruyor. · The contest has ended; this page stays as the record of the rules.</div>
 <section class="lang" lang="tr" id="tr">
 <h1>iPhone 17 Pro Max Yarışması – Kurallar</h1>
-<p class="updated">Son güncelleme: 8 Kasım 2026</p>
+<p class="updated">Son güncelleme: 8 Kasım 2026 (sürüm 2.0.9)</p>
 <p>Bu yarışma Istanbul Street Runner'ın geliştiricisi LenstedReal tarafından düzenlenir. Katılım ücretsizdir; hiçbir satın alma gerekmez ve satın alma şansı artırmaz. Yarışma beceriye dayalıdır (en yüksek skor); şansa dayalı bir çekiliş değildir.</p>
 <div class="card">
 <h2>1. Ödül</h2>
@@ -65,14 +68,22 @@ footer { margin-top:40px; color:var(--muted); font-size:.85rem; }
 <p>Bitiş anında kazananın oyununda "Tebrikler, kazandın!" kartı ve yalnız ona verilen bir <strong>talep kodu</strong> görünür; diğer oyuncular kazananın takma adını görür. Kazanan, karttaki "Bize yaz" düğmesiyle açılan e-postaya talep kodu, ad, soyad ve teslimat adresini yazarak gönderir; oyun bu bilgileri saklamaz. Düzenleyici kodu doğrular ve ödülü Türkiye içinde kargoyla ya da elden 30 gün içinde teslim eder; Türkiye dışındaki kazanan için eşdeğer tutar Apple hediye kartı ya da yerel muadili verilir. Bitişten sonra 14 gün içinde yazmayan kazananın yerine sıralamadaki bir sonraki oyuncu geçer.</p>
 </div>
 <div class="card">
-<h2>9. Genel</h2>
-<p>Bu yarışma Google ya da Google Play ile ilişkili değildir, onlar tarafından desteklenmez. Düzenleyici, hile ya da teknik arıza gibi zorunlu hâllerde kuralları önceden duyurarak değiştirebilir ya da yarışmayı iptal edebilir. Türkiye Cumhuriyeti hukuku uygulanır. İletişim: <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a></p>
+<h2>9. Vergi</h2>
+<p>Ödülün değeri üzerinden doğan veraset ve intikal vergisi (7338 sayılı Kanun) düzenleyici tarafından beyan edilir ve ödenir; kazanandan ek bir ödeme istenmez.</p>
+</div>
+<div class="card">
+<h2>10. Kişisel veriler (KVKK aydınlatma)</h2>
+<p>Veri sorumlusu LenstedReal'dir. Yarışma için oyun yalnız takma adını ve oyun hesabını işler. Kazanan olursan e-postayla ilettiğin ad, soyad, teslimat adresi ve telefon numarası yalnız ödülün teslimi ve yasal vergi beyanı için kullanılır (KVKK m. 5/2-ç ve f), kargo firması dışında kimseyle paylaşılmaz ve teslimattan sonra en geç 1 yıl içinde, yasal saklama süresi varsa onun sonunda silinir. KVKK m. 11'deki haklarını <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a> adresine yazarak kullanabilirsin. Genel gizlilik politikası: <a href="privacy-policy.html">privacy-policy.html</a></p>
+</div>
+<div class="card">
+<h2>11. Genel</h2>
+<p>Bu yarışma Google ya da Google Play ile ilişkili değildir, onlar tarafından desteklenmez. Düzenleyici, hile ya da teknik arıza gibi zorunlu hâllerde kuralları önceden duyurarak değiştirebilir ya da yarışmayı iptal edebilir. Yarışma sona erdiğinde oyundaki yarışma ekranı kaldırılır; bu sayfa kuralların kaydı olarak kalır. Türkiye Cumhuriyeti hukuku uygulanır. İletişim: <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a></p>
 </div>
 </section>
 
 <section class="lang" lang="en" id="en">
 <h1>iPhone 17 Pro Max Contest – Rules</h1>
-<p class="updated">Last updated: 8 November 2026</p>
+<p class="updated">Last updated: 8 November 2026 (version 2.0.9)</p>
 <p>Run by LenstedReal, the developer of Istanbul Street Runner. Entry is free; no purchase is necessary and a purchase does not improve your chances. This is a skill contest (highest score), not a chance-based draw.</p>
 <div class="card">
 <h2>1. Prize</h2>
@@ -107,11 +118,28 @@ footer { margin-top:40px; color:var(--muted); font-size:.85rem; }
 <p>At the end, the winner's game shows a "Congratulations, you won!" card with a <strong>claim code</strong> given only to them; other players see the winner's nickname. The winner sends the e-mail opened by the "Write to us" button with the claim code, full name and delivery address; the game does not store these. The organiser verifies the code and delivers the prize within Türkiye by courier or in person within 30 days; a winner outside Türkiye receives an Apple gift card of equal value or a local equivalent. A winner who has not written within 14 days of the end is replaced by the next player in the ranking.</p>
 </div>
 <div class="card">
-<h2>9. General</h2>
-<p>This contest is not affiliated with or endorsed by Google or Google Play. The organiser may amend the rules with notice, or cancel the contest, where cheating or technical failure make it necessary. The law of the Republic of Türkiye applies. Contact: <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a></p>
+<h2>9. Tax</h2>
+<p>The inheritance and gift tax due on the prize under Turkish Law 7338 is declared and paid by the organiser; nothing is asked of the winner.</p>
+</div>
+<div class="card">
+<h2>10. Personal data (KVKK notice)</h2>
+<p>The data controller is LenstedReal. For the contest the game processes only your nickname and game account. If you win, the full name, delivery address and phone number you send by e-mail are used only to deliver the prize and for the legal tax declaration (KVKK art. 5/2-ç and f), shared with nobody but the courier, and deleted within 1 year of delivery or at the end of any legal retention period. You can exercise your rights under KVKK art. 11 by writing to <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a>. General privacy policy: <a href="privacy-policy.html">privacy-policy.html</a></p>
+</div>
+<div class="card">
+<h2>11. General</h2>
+<p>This contest is not affiliated with or endorsed by Google or Google Play. The organiser may amend the rules with notice, or cancel the contest, where cheating or technical failure make it necessary. When the contest ends, the contest screen is removed from the game; this page stays as the record of the rules. The law of the Republic of Türkiye applies. Contact: <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a></p>
 </div>
 </section>
 <footer>LenstedReal · <a href="mailto:contact.istanbulrunner@proton.me">contact.istanbulrunner@proton.me</a></footer>
 </main>
+<script>
+// Shows the "ended" banner by itself once the server says the contest is over. Silent if the server is asleep or unreachable.
+(function () {
+  var api = "https://istanbulstreetrunner-api.onrender.com/api/v2/contest?limit=1";
+  fetch(api, { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (c) {
+    if (c && (c.phase === "ended" || c.enabled === false)) document.getElementById("ended").classList.add("show");
+  }).catch(function () {});
+})();
+</script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import React from "react";
 import { ActivityIndicator, Linking, Pressable, Text, View } from "react-native";
 
 import type { ContestOut } from "@/src/api";
-import { claimMailto, CONTEST_RULES_URL, contestProgress, contestState } from "@/src/contest";
+import { claimMailto, CONTEST_RULES_URL, contestProgress, contestState, contestVisible } from "@/src/contest";
 import { dateTime, fmt, useLang, useT } from "@/src/i18n";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
@@ -33,9 +33,40 @@ export function ContestCard({ info, loading, error, onBoard }: Props) {
       </View>
     );
   }
-  if (!info.enabled) return null;
+  if (!contestVisible(info)) return null;
 
   const state = contestState(info);
+  const winner = info.winner;
+  if (state.kind === "ended") {
+    // Only the winner ever gets here (contestVisible): the claim panel, nothing else.
+    if (!winner?.is_me) return null;
+    return (
+      <View style={styles.card} testID="contest-card">
+        <View style={styles.row}>
+          <PhoneArt />
+          <View style={styles.flex}>
+            <Text style={styles.title}>{t("contest.title")}</Text>
+            <Text style={styles.body}>{t("contest.ended", { date: state.endsAt ? dateTime(state.endsAt) : "" })}</Text>
+          </View>
+        </View>
+        <View style={styles.winBox} testID="contest-winner-me">
+          <Text style={styles.winTitle}>{t("contest.youWon")}</Text>
+          <Text style={styles.body}>{t("contest.youWonBody")}</Text>
+          <Text style={styles.claimCode} selectable testID="contest-claim-code">
+            {winner.claim_code ?? "—"}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(claimMailto(winner, lang))} style={styles.mailButton} testID="contest-claim-button">
+            <Ionicons name="mail-outline" size={18} color={colors.onBrandPrimary} />
+            <Text style={styles.mailText}>{t("contest.writeUs")}</Text>
+          </Pressable>
+        </View>
+        <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(CONTEST_RULES_URL)} style={styles.link} testID="contest-rules-link">
+          <Ionicons name="document-text-outline" size={16} color={colors.info} />
+          <Text style={styles.linkText}>{t("contest.rules")}</Text>
+        </Pressable>
+      </View>
+    );
+  }
   const ratio = contestProgress(info.count, info.goal);
   const progressText = t(info.unit === "installs" ? "contest.progressInstalls" : "contest.progressPlayers", { count: fmt(info.count), goal: fmt(info.goal) });
   const status =
@@ -45,7 +76,7 @@ export function ContestCard({ info, loading, error, onBoard }: Props) {
         ? state.endsAt
           ? t("contest.live", { date: dateTime(state.endsAt) })
           : t("contest.liveNoDate")
-        : t("contest.ended", { date: state.endsAt ? dateTime(state.endsAt) : "" });
+        : "";
 
   return (
     <View style={styles.card} testID="contest-card">
@@ -67,26 +98,6 @@ export function ContestCard({ info, loading, error, onBoard }: Props) {
       <Text style={[styles.status, state.kind === "live" && { color: colors.success }]} testID="contest-status">
         {status}
       </Text>
-      {state.kind === "ended" && info.winner ? (
-        info.winner.is_me ? (
-          // Only the winner's own game gets the claim code; it is the proof in the e-mail.
-          <View style={styles.winBox} testID="contest-winner-me">
-            <Text style={styles.winTitle}>{t("contest.youWon")}</Text>
-            <Text style={styles.body}>{t("contest.youWonBody")}</Text>
-            <Text style={styles.claimCode} selectable testID="contest-claim-code">
-              {info.winner.claim_code ?? "—"}
-            </Text>
-            <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(claimMailto(info.winner!, lang))} style={styles.mailButton} testID="contest-claim-button">
-              <Ionicons name="mail-outline" size={18} color={colors.onBrandPrimary} />
-              <Text style={styles.mailText}>{t("contest.writeUs")}</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Text style={styles.status} testID="contest-winner">
-            {t("contest.winner", { name: info.winner.nickname, score: fmt(info.winner.score) })}
-          </Text>
-        )
-      ) : null}
       <Text style={styles.muted}>{t("contest.rule")}</Text>
 
       <View style={styles.actions}>

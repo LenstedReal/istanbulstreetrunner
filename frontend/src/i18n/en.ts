@@ -155,7 +155,6 @@ export const en: Strings = {
   "contest.rules": "Rules",
   "contest.board": "Contest ranking",
   "contest.offline": "Contest info needs an internet connection.",
-  "contest.winner": "Winner: {name} ({score} points). Congratulations!",
   "contest.youWon": "Congratulations, you won! 🎉",
   "contest.youWonBody": "Write to us with the claim code below to receive your prize. Put your full name and delivery address in the e-mail; the game does not store them. This code is shown only on your screen; do not share it.",
   "contest.writeUs": "Write to us",

@@ -269,6 +269,16 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # R8 is on (Play's "DEX code optimization"): keep the mapping file so crash reports in
+      # Play Console can be read. Upload it under App bundle explorer > Downloads > Mapping file.
+      - name: Upload R8 mapping file
+        uses: actions/upload-artifact@v4
+        with:
+          name: istanbulstreetrunner-mapping-${{ steps.appenv.outputs.flavor }}
+          path: frontend/android/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: warn
+          retention-days: 30
+
       - name: Verify AAB manifest (target SDK, version, permissions, signer)
         run: |
           curl -sSfL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar

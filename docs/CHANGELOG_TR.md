@@ -98,7 +98,7 @@ Plandan sapma: hesap silinince ödül defteri (ledger) kayıtları anonimleştir
 
 ## 5. Değişen ve eklenen dosyalar
 
-**Backend**: `backend/server.py`, `backend/app/` (main, config, db, deps, models, services, security, anticheat, moderation, missions, ratelimit, revenuecat, routes_legacy, routes_v2), `requirements*.txt`, `pytest.ini`, `tests/unit`, `tests/api`, `tests/legacy_remote`, `.env.example`.
+**Backend**: `backend/server.py`, `backend/app/` (main, config, db, deps, models, services, security, anticheat, moderation, missions, ratelimit, revenuecat, routes_legacy, routes_v2), `requirements-api.txt`, `requirements-dev.txt`, `pytest.ini`, `tests/unit`, `tests/api`, `.env.example`.
 
 **Betikler**: `scripts/backup_mongo.py`, `restore_mongo.py`, `migrate_v2.py`, `admin_tools.py`, `verify_aab.py`, `build_legal_pages.py`.
 
@@ -380,3 +380,20 @@ Bu ortamda **çalıştırılan** testler:
 - **Yönetici**: `GET /api/v2/admin/contest` kazananı ve talep kodunu gösterir (gelen e-postayla karşılaştır). `POST {"clear_winner": true}` kararı siler (diskalifiye); bir sonraki istek yeniden karar verir. `clear_ends_at` de kararı siler.
 - **Kurallar sayfası §8** talep kodu akışına göre güncellendi (TR + EN).
 - **Testler**: `backend/tests/api/test_v2.py` kazanan senaryosu (tek karar, kod yalnız kazanana, bitişten sonraki koşu sayılmaz, diskalifiye yolu); karar mantığı sahte veritabanıyla yerelde de koştu. `tests/contest.test.ts` e-posta bağlantısı. Ön yüz: tsc, lint, 52 test geçti. Web derlemesiyle ekran doğrulandı; gerçek cihazda denenmedi.
+
+## 22. Sürüm 2.0.9 (13): yarışma bitince kendiliğinden kaybolur; yönetici inceleme verisi
+
+| | |
+|---|---|
+| Sürüm | **2.0.9**, versionCode **13** (2.0.8 atlandı; Play için yalnız kodun artması önemli) |
+| Neden | Bitiş tarihi geçince oyun 2.0.5'teki görünümüne dönmeli: kart ve Yarışma sekmesi kalkar. Kazananın kanıtı yine oyundan gelir ama yalnız onun ekranında ve sınırlı süre. Yönetici, ödülü vermeden önce kazananın koşularını incelemeli. |
+
+- **Kendiliğinden kaybolma** (`src/contest.ts: contestVisible`): `phase == "ended"` olunca kart ve sekme herkes için gizlenir; yalnız kazanan 30 gün boyunca küçük "Tebrikler, kazandın!" panelini (talep kodu + Bize yaz) görür. Veri yüklenmeden önce sekme görünür kalır ki olağan durumda titremesin. "Kazanan: …" satırı kaldırıldı (duyuru sosyal medyadan). Gizli sekmede kalan oyuncu Dünya'ya düşer (durum yerine türetilmiş `tab`).
+- **Site**: `docs/yarisma.html` sayfa açılınca sunucuya sorar; yarışma bittiyse ya da kapalıysa üstte "Yarışma sona erdi" şeridi çıkar, kurallar kayıt olarak kalır. Bunun için sunucu CORS listesine `https://lenstedreal.github.io` eklendi (`config.DEFAULT_ORIGINS`). Sunucu uyuyorsa sayfa sessizce normal görünür.
+- **Yönetici inceleme verisi**: `GET /api/v2/admin/contest` artık kazananın hesap tarihini, koşu sayısını, hile bayraklarını ve son 30 koşusunu (skor, mesafe, süre, devam, semt, kabul/ret nedenleri, istemci sürümü) verir. Talep kodu e-postayla karşılaştırılır; koşular makul değilse `clear_winner` ile diskalifiye edilir.
+- **Kurallar sayfası**: §9 Vergi (veraset ve intikal vergisini düzenleyici öder), §10 KVKK aydınlatma (e-postayla gelen ad/adres/telefon yalnız teslimat ve vergi beyanı için, 1 yıl içinde silinir), §11 Genel (bitince ekran kalkar, sayfa kayıt olarak kalır).
+- **Hukuki not (kod dışı)**: Karşılığı Nakit Olmayan Piyangolar ve Çekilişler Hakkında Yönetmelik m. 2/ç, beceri yarışmalarını yalnız "ücretsiz **ve** bir mal/hizmetin pazarlama veya satışı amacına yönelik olmaması" hâlinde kapsam dışı tutar. 100.000 oyuncu hedefine bağlı bir ödül pazarlama amacı taşıdığından Milli Piyango İdaresi izni gerekebilir; duyurudan önce MPİ'ye ya da bir avukata sorulmalı. Ödül için 2026'da 66.935 TL istisnayı aşan kısım veraset ve intikal vergisine tabidir ve düzenleyici tarafından beyan edilir. Oyun tarafı buna hazır: `{"enabled": false}` ile yarışma tamamen gizlenir, izin alınınca açılır.
+- **DEX kod optimizasyonu (R8)**: Play Console'un önerisi. `plugins/withAndroidR8.js` Expo şablonunun kendi bayrağıyla (`android.enableMinifyInReleaseBuilds=true`) sürüm derlemesini R8'den geçirir; kaynak küçültme kapalı (`enableShrinkResourcesInReleaseBuilds=false`). Hiçbir şey bozulmasın diye oyunun konuştuğu her kütüphane olduğu gibi tutulur: RevenueCat, Google Mobile Ads + UMP, Expo modülleri, reklam/klavye/depolama/ikon modülleri, Hermes, JSI ve React köprüsü (`-keep`), ayrıca eksik isteğe bağlı sınıflar için `-dontwarn`. Yerel prebuild ile doğrulandı: `gradle.properties` bayrakları ve `app/proguard-rules.pro` ekleri yerinde. CI artık `mapping.txt` dosyasını da `istanbulstreetrunner-mapping-production` olarak saklar; Play'e yükle (App bundle explorer → Downloads → Mapping file) ki çökme raporları okunabilsin. Gradle burada çalışmadığı için R8'in kendisi CI'da denenecek; derleme kırmızı olursa plugin satırı `app.json`'dan kaldırılarak eski hale dönülür.
+- **Kazananın arkadaş kodu**: yönetici çıktısında `friend_code` var; `scripts/admin_tools.py --code` ile aynı hesap anında bulunur, binlerce oyuncu arasında aramak gerekmez.
+- **Depo temizliği**: `backend/requirements.txt` (Emergent döneminden kalan, boto3/pandas/jwt gibi kullanılmayan 28 paket; Render `requirements-api.txt`, CI `requirements-dev.txt` kullanır) ve `backend/tests/legacy_remote/` (yalnız `LEGACY_API_URL` verilince çalışan, 1.0.x sunucusuna karşı eski uçtan uca testler; hiç çalıştırılmıyordu) silindi. Diğer her şey (betikler, belgeler, etiketler v2.0.2–v2.0.6) yerinde.
+- **Testler**: `tests/contest.test.ts` görünürlük kuralı (53 test geçti); `backend/tests/api/test_v2.py` inceleme verisi. tsc ve lint temiz. Gerçek cihazda denenmedi.

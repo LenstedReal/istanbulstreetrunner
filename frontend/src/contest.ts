@@ -26,6 +26,22 @@ export function contestState(info: Pick<ContestOut, "phase" | "count" | "goal" |
   return { kind: "before", remaining: Math.max(0, info.goal - info.count) };
 }
 
+/** How long after the end the winner still sees the claim panel (the rules give 14 days to write). */
+export const WINNER_PANEL_DAYS = 30;
+
+/** Whether the contest shows at all. After the announced end the card and the tab vanish
+ *  for everyone (the game looks like it did before the contest); only the winner keeps a
+ *  small claim panel for a while. Unknown data (still loading) counts as visible so the
+ *  tab does not flicker in the usual, running case. */
+export function contestVisible(info: Pick<ContestOut, "enabled" | "phase" | "ends_at" | "winner"> | undefined, now = Date.now()): boolean {
+  if (!info) return true;
+  if (!info.enabled) return false;
+  if (info.phase !== "ended") return true;
+  if (!info.winner?.is_me) return false;
+  const endsMs = info.ends_at ? Date.parse(info.ends_at) : NaN;
+  return !Number.isFinite(endsMs) || now < endsMs + WINNER_PANEL_DAYS * 24 * 3600 * 1000;
+}
+
 /** Where the winner writes to claim the prize (same address as the legal pages). */
 export const CONTEST_CONTACT_EMAIL = "contact.istanbulrunner@proton.me";
 
