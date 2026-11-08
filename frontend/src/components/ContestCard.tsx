@@ -4,8 +4,8 @@ import React from "react";
 import { ActivityIndicator, Linking, Pressable, Text, View } from "react-native";
 
 import type { ContestOut } from "@/src/api";
-import { CONTEST_RULES_URL, contestProgress, contestState } from "@/src/contest";
-import { dateTime, fmt, useT } from "@/src/i18n";
+import { claimMailto, CONTEST_RULES_URL, contestProgress, contestState } from "@/src/contest";
+import { dateTime, fmt, useLang, useT } from "@/src/i18n";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
@@ -23,6 +23,7 @@ export function ContestCard({ info, loading, error, onBoard }: Props) {
   const styles = useStyles();
   const { colors } = useTheme();
   const t = useT();
+  const lang = useLang();
 
   if (!info) {
     return (
@@ -66,6 +67,26 @@ export function ContestCard({ info, loading, error, onBoard }: Props) {
       <Text style={[styles.status, state.kind === "live" && { color: colors.success }]} testID="contest-status">
         {status}
       </Text>
+      {state.kind === "ended" && info.winner ? (
+        info.winner.is_me ? (
+          // Only the winner's own game gets the claim code; it is the proof in the e-mail.
+          <View style={styles.winBox} testID="contest-winner-me">
+            <Text style={styles.winTitle}>{t("contest.youWon")}</Text>
+            <Text style={styles.body}>{t("contest.youWonBody")}</Text>
+            <Text style={styles.claimCode} selectable testID="contest-claim-code">
+              {info.winner.claim_code ?? "—"}
+            </Text>
+            <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(claimMailto(info.winner!, lang))} style={styles.mailButton} testID="contest-claim-button">
+              <Ionicons name="mail-outline" size={18} color={colors.onBrandPrimary} />
+              <Text style={styles.mailText}>{t("contest.writeUs")}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Text style={styles.status} testID="contest-winner">
+            {t("contest.winner", { name: info.winner.nickname, score: fmt(info.winner.score) })}
+          </Text>
+        )
+      ) : null}
       <Text style={styles.muted}>{t("contest.rule")}</Text>
 
       <View style={styles.actions}>
@@ -149,6 +170,11 @@ const useStyles = makeStyles((colors) => ({
   status: { fontFamily: fonts.textBold, fontSize: 13, color: colors.onSurfaceSecondary },
   muted: { fontFamily: fonts.text, fontSize: 12, color: colors.muted },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.md, marginTop: spacing.xs },
+  winBox: { backgroundColor: colors.surfaceTertiary, borderRadius: radius.md, padding: spacing.md, gap: spacing.sm, borderWidth: 2, borderColor: colors.gold },
+  winTitle: { fontFamily: fonts.display, fontSize: 18, color: colors.onSurfaceSecondary },
+  claimCode: { fontFamily: fonts.display, fontSize: 24, letterSpacing: 3, color: colors.info, textAlign: "center" },
+  mailButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: spacing.sm, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.brandPrimary, borderWidth: 2.5, borderColor: colors.borderStrong, borderBottomWidth: 5 },
+  mailText: { fontFamily: fonts.textHeavy, fontSize: 15, color: colors.onBrandPrimary },
   link: { flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 32 },
   linkText: { fontFamily: fonts.textHeavy, fontSize: 13, color: colors.info },
 }));

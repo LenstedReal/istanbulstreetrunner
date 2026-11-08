@@ -227,6 +227,17 @@ class ContestRow(BaseModel):
     is_me: bool = False
 
 
+class ContestWinner(BaseModel):
+    """Decided once the end date has passed. `claim_code` is only filled for the winner's
+    own request; it goes into the e-mail that claims the prize."""
+
+    public_id: str
+    nickname: str
+    score: int
+    is_me: bool = False
+    claim_code: Optional[str] = None
+
+
 class ContestOut(BaseModel):
     enabled: bool
     goal: int
@@ -238,3 +249,4 @@ class ContestOut(BaseModel):
     ends_at: Optional[datetime] = None
     top: list[ContestRow]
     me: Optional[ContestRow] = None
+    winner: Optional[ContestWinner] = None

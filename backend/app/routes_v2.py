@@ -11,6 +11,7 @@ from .models import (
     ClaimIn,
     ContestOut,
     ContestRow,
+    ContestWinner,
     FriendAdd,
     FriendsOutV2,
     GrantOut,
@@ -183,7 +184,7 @@ async def run_finish(run_id: str, body: RunFinishIn, request: Request):
     pid = str(doc["_id"])
     limit(request, "run_finish", pid)
     db = get_db(request)
-    result = await services.finish_run(db, doc, run_id, body.model_dump())
+    result = await services.finish_run(db, doc, run_id, body.model_dump(), request.app.state)
     fresh = await services.find_player(db, pid) or doc
     return RunFinishOut(**result, player=services.me_out(fresh, rank=await services.rank_of(db, fresh)))
 
@@ -316,15 +317,24 @@ async def contest(request: Request, count: int = Query(50, alias="limit")):
     if me_doc:
         await services.ensure_public_id(db, me_doc)
         me_row = _contest_row(me_doc, rank=await services.contest_rank_of(db, me_doc), is_me=True)
+    phase = services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at"))
+    winner = None
+    if phase == "ended":
+        rec = await services.decide_contest_winner(db, cfg)
+        if rec:
+            mine = bool(me_doc) and rec.get("player_id") == str(me_doc["_id"])
+            # The claim code is the winner's proof in the e-mail: only their own game ever sees it.
+            winner = ContestWinner(public_id=rec.get("public_id", ""), nickname=rec.get("nickname", ""), score=int(rec.get("score", 0)), is_me=mine, claim_code=rec.get("claim_code") if mine else None)
     return ContestOut(
         enabled=bool(cfg["enabled"]),
         goal=int(cfg["goal"]),
         count=total,
         unit="installs" if override is not None else "players",
-        phase=services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at")),
+        phase=phase,
         ends_at=services.aware(cfg.get("ends_at")),
         top=top,
         me=me_row,
+        winner=winner,
     )
 
 

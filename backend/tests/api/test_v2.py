@@ -401,3 +401,57 @@ def test_admin_contest_controls_goal_count_and_end_date(make_client):
         assert cfg["count_override"] is None and cfg["ends_at"] is None and cfg["phase"] == "before"
         pub = admin.get("/api/v2/contest").json()
         assert pub["count"] == 1 and pub["unit"] == "players"
+
+
+def test_contest_winner_is_decided_once_and_only_they_see_the_claim_code(make_client):
+    """After the announced end: the first place of the clean-run board is frozen, the
+    winner's own game gets the claim code for the e-mail, everyone else only the name;
+    a better clean run after the end changes nothing."""
+    import uuid
+
+    from app.config import Settings
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    secret = "test-admin-secret-" + uuid.uuid4().hex
+    winner_token, _ = v2_player_on(make_client, "Şampiyon")
+    client = make_client.last
+    from pymongo import MongoClient
+
+    raw_db = MongoClient(client.app.state.settings.mongo_url, tz_aware=True)[client.app.state.settings.db_name]
+    other_token, _ = v2_player(client, "İkinci")
+    play(client, raw_db, winner_token, score=1200, coins=100, distance=1100, seconds=50)
+    play(client, raw_db, other_token, score=1000, coins=90, distance=900, seconds=45)
+
+    settings = Settings(
+        mongo_url=client.app.state.settings.mongo_url,
+        db_name=client.app.state.settings.db_name,
+        allowed_origins=(),
+        rate_limit_enabled=False,
+        presence_enabled=False,
+        admin_secret=secret,
+    )
+    with TestClient(create_app(settings)) as admin:
+        head = {"X-Admin-Secret": secret}
+        past = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        cfg = admin.post("/api/v2/admin/contest", json={"ends_at": past}, headers=head).json()
+        assert cfg["phase"] == "ended" and cfg["winner"]["nickname"] == "Şampiyon" and len(cfg["winner"]["claim_code"]) == 8
+        code = cfg["winner"]["claim_code"]
+
+        mine = client.get("/api/v2/contest", headers=auth(winner_token)).json()
+        assert mine["phase"] == "ended" and mine["winner"]["is_me"] is True and mine["winner"]["claim_code"] == code
+        theirs = client.get("/api/v2/contest", headers=auth(other_token)).json()
+        assert theirs["winner"]["nickname"] == "Şampiyon" and theirs["winner"]["is_me"] is False and theirs["winner"]["claim_code"] is None
+        nobody = client.get("/api/v2/contest").json()
+        assert nobody["winner"]["claim_code"] is None
+
+        # Too late: a higher clean run after the end neither enters the board nor changes the winner.
+        client.app.state.contest_accepts = None  # the "still accepting" answer is cached briefly
+        play(client, raw_db, other_token, score=1600, coins=120, distance=1400, seconds=60)
+        after = client.get("/api/v2/contest", headers=auth(other_token)).json()
+        assert after["winner"]["nickname"] == "Şampiyon" and after["me"]["score"] == 1000
+        assert client.get("/api/v2/leaderboard", headers=auth(other_token)).json()["me"]["high_score"] == 1600  # world board still moves
+
+        # Disqualification path: the owner clears the decision; the next request decides again.
+        cfg = admin.post("/api/v2/admin/contest", json={"clear_winner": True}, headers=head).json()
+        assert cfg["winner"]["nickname"] == "Şampiyon" and cfg["winner"]["claim_code"] != code

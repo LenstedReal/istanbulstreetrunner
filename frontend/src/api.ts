@@ -74,6 +74,15 @@ export interface ContestRow {
   is_me: boolean;
 }
 
+/** Decided once the end date passed; `claim_code` comes only to the winner's own game. */
+export interface ContestWinner {
+  public_id: string;
+  nickname: string;
+  score: number;
+  is_me: boolean;
+  claim_code: string | null;
+}
+
 export interface ContestOut {
   enabled: boolean;
   goal: number;
@@ -84,6 +93,7 @@ export interface ContestOut {
   ends_at: string | null;
   top: ContestRow[];
   me: ContestRow | null;
+  winner?: ContestWinner | null;
 }
 
 export interface RunStartOut {

@@ -228,6 +228,16 @@ class ContestIn(BaseModel):
     ends_at: datetime | None = None
     clear_ends_at: bool = False
     enabled: bool | None = None
+    # Forget a decided winner (only before the prize is handed over, e.g. after a disqualification).
+    clear_winner: bool = False
+
+
+class ContestWinnerOut(BaseModel):
+    public_id: str
+    nickname: str
+    score: int
+    claim_code: str
+    decided_at: datetime | None = None
 
 
 class ContestConfigOut(BaseModel):
@@ -237,19 +247,29 @@ class ContestConfigOut(BaseModel):
     ends_at: datetime | None = None
     players: int
     phase: str
+    # Decided on the first contest request after the end; compare `claim_code` with the e-mail.
+    winner: ContestWinnerOut | None = None
 
 
 async def _contest_out(db, request: Request) -> ContestConfigOut:
     cfg = await services.contest_config(db)
     players = await db.players.count_documents(services.ACTIVE)
     total = int(cfg["count_override"]) if cfg.get("count_override") is not None else players
+    phase = services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at"))
+    rec = await services.decide_contest_winner(db, cfg) if phase == "ended" else None
+    winner = (
+        ContestWinnerOut(public_id=rec.get("public_id", ""), nickname=rec.get("nickname", ""), score=int(rec.get("score", 0)), claim_code=str(rec.get("claim_code", "")), decided_at=services.aware(rec.get("decided_at")))
+        if rec
+        else None
+    )
     return ContestConfigOut(
         goal=int(cfg["goal"]),
         enabled=bool(cfg["enabled"]),
         count_override=cfg.get("count_override"),
         ends_at=services.aware(cfg.get("ends_at")),
         players=players,
-        phase=services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at")),
+        phase=phase,
+        winner=winner,
     )
 
 
@@ -276,8 +296,11 @@ async def set_contest(body: ContestIn, request: Request):
         changes["ends_at"] = services.aware(body.ends_at)
     if body.enabled is not None:
         changes["enabled"] = body.enabled
+    if body.clear_winner or body.clear_ends_at:
+        changes["winner"] = None
     await services.set_contest_config(db, changes)
-    # The public endpoint caches the player count for a minute; a changed override must show at once.
+    # The public endpoint caches the player count and the "still accepting runs" answer for a minute.
     request.app.state.contest_count = None
+    request.app.state.contest_accepts = None
     await services.audit(db, "admin_contest", **{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in changes.items()})
     return await _contest_out(db, request)

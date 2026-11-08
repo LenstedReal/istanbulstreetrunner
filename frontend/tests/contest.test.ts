@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { CONTEST_RULES_URL, contestProgress, contestState } from "@/src/contest";
+import { claimMailto, CONTEST_RULES_URL, contestProgress, contestState } from "@/src/contest";
 
 test("the green line is the share of the goal, clamped to 0..1", () => {
   assert.equal(contestProgress(0, 100_000), 0);
@@ -27,4 +27,14 @@ test("live and ended carry the announced end moment, or null while unannounced",
 
 test("the rules live on the game site", () => {
   assert.equal(CONTEST_RULES_URL, "https://lenstedreal.github.io/istanbulstreetrunner/yarisma.html");
+});
+
+test("the claim e-mail carries the code and nickname and goes to the contact address", () => {
+  const url = claimMailto({ nickname: "Boğaz Kaplanı", claim_code: "TS65T2S8" }, "tr");
+  assert.ok(url.startsWith("mailto:contact.istanbulrunner@proton.me?subject="));
+  const subject = decodeURIComponent(url.split("subject=")[1].split("&body=")[0]);
+  const body = decodeURIComponent(url.split("&body=")[1]);
+  assert.equal(subject, "iPhone 17 Pro Max yarışması – talep kodu TS65T2S8");
+  assert.ok(body.includes("Takma adım: Boğaz Kaplanı") && body.includes("Talep kodum: TS65T2S8") && body.includes("Teslimat adresi:"));
+  assert.ok(decodeURIComponent(claimMailto({ nickname: "Kaplan", claim_code: null }, "en")).includes("Claim code: \n"));
 });

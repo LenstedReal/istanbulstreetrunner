@@ -1,6 +1,6 @@
 // Launch contest (2.0.6): the card above the world leaderboard. Pure helpers so the unit
 // tests can run them; the screen only formats what comes out of here.
-import type { ContestOut } from "@/src/api";
+import type { ContestOut, ContestWinner } from "@/src/api";
 import { LEGAL_BASE_URL } from "@/src/legal/base";
 
 /** The rules page on the game site (Turkish, with an English summary). */
@@ -24,4 +24,20 @@ export function contestState(info: Pick<ContestOut, "phase" | "count" | "goal" |
   if (info.phase === "ended") return { kind: "ended", endsAt };
   if (info.phase === "live") return { kind: "live", endsAt };
   return { kind: "before", remaining: Math.max(0, info.goal - info.count) };
+}
+
+/** Where the winner writes to claim the prize (same address as the legal pages). */
+export const CONTEST_CONTACT_EMAIL = "contact.istanbulrunner@proton.me";
+
+/** The e-mail the winner's "Write to us" button opens: subject and body carry the claim
+ *  code and nickname so the owner can match the message to the decided winner. The
+ *  player adds name and address themselves; the game never stores them. */
+export function claimMailto(winner: Pick<ContestWinner, "nickname" | "claim_code">, lang: "tr" | "en"): string {
+  const code = winner.claim_code ?? "";
+  const subject = lang === "tr" ? `iPhone 17 Pro Max yarışması – talep kodu ${code}` : `iPhone 17 Pro Max contest – claim code ${code}`;
+  const body =
+    lang === "tr"
+      ? `Merhaba,\n\nYarışmayı kazandım.\nTakma adım: ${winner.nickname}\nTalep kodum: ${code}\n\nAd Soyad:\nTeslimat adresi:\nTelefon:\n`
+      : `Hello,\n\nI won the contest.\nNickname: ${winner.nickname}\nClaim code: ${code}\n\nFull name:\nDelivery address:\nPhone:\n`;
+  return `mailto:${CONTEST_CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

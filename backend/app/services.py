@@ -322,14 +322,62 @@ async def rank_of(db, doc: dict) -> Optional[int]:
 # The launch promise: when the player count reaches the goal, the best clean run (no
 # revive) on the day the owner announces wins the prize. Settings live in one document so
 # the owner can set the goal, the official count and the end date without a deploy.
-CONTEST_DEFAULTS: dict[str, Any] = {"goal": 100_000, "enabled": True, "count_override": None, "ends_at": None}
+CONTEST_DEFAULTS: dict[str, Any] = {"goal": 100_000, "enabled": True, "count_override": None, "ends_at": None, "winner": None}
 CONTEST_VISIBLE = {"clean_score": {"$gt": 0}, "deleted_at": None, "hidden": {"$ne": True}}
 CONTEST_COUNT_TTL = timedelta(seconds=60)
+CONTEST_ACCEPTS_TTL = timedelta(seconds=10)  # short: runs right after the end must not slip in
 
 
 async def contest_config(db) -> dict:
     doc = await db.settings.find_one({"_id": "contest"}) or {}
     return {**CONTEST_DEFAULTS, **{k: doc[k] for k in CONTEST_DEFAULTS if k in doc}}
+
+
+async def contest_accepts_runs(db, state=None) -> bool:
+    """False once the announced end has passed: later clean runs no longer move the
+    prize ranking, so the board the winner is read from is the board at the end.
+    Cached briefly on the app state (every finished run asks)."""
+    cached = getattr(state, "contest_accepts", None) if state is not None else None
+    if cached and now() - cached[0] < CONTEST_ACCEPTS_TTL:
+        return cached[1]
+    cfg = await contest_config(db)
+    ends_at = aware(cfg.get("ends_at"))
+    accepts = not (ends_at and now() >= ends_at)
+    if state is not None:
+        state.contest_accepts = (now(), accepts)
+    return accepts
+
+
+async def decide_contest_winner(db, cfg: dict) -> Optional[dict]:
+    """After the end: the first place of the clean-run board, decided exactly once
+    (atomic insert into the settings document) together with a claim code that only
+    the winner's own game is shown. Returns the stored winner record or None."""
+    if cfg.get("winner"):
+        return cfg["winner"]
+    ends_at = aware(cfg.get("ends_at"))
+    if not ends_at or now() < ends_at:
+        return None
+    top = await contest_top(db, 1)
+    if not top:
+        return None
+    await ensure_public_id(db, top[0])
+    record = {
+        "player_id": str(top[0]["_id"]),
+        "public_id": top[0].get("public_id", ""),
+        "nickname": top[0].get("nickname", ""),
+        "score": int(top[0].get("clean_score", 0)),
+        "claim_code": security.new_friend_code(8),
+        "decided_at": now(),
+    }
+    # Make sure the document exists, then let exactly one request fill the empty winner slot
+    # ({"winner": None} matches a missing field too); a concurrent request simply reads it back.
+    try:
+        await db.settings.update_one({"_id": "contest"}, {"$setOnInsert": {"updated_at": now()}}, upsert=True)
+    except DuplicateKeyError:
+        pass
+    await db.settings.update_one({"_id": "contest", "winner": None}, {"$set": {"winner": record, "updated_at": now()}})
+    fresh = await db.settings.find_one({"_id": "contest"}, {"winner": 1})
+    return (fresh or {}).get("winner") or record
 
 
 async def set_contest_config(db, changes: dict) -> dict:
@@ -462,14 +510,14 @@ async def blocked_list(db, me_id: str) -> list[dict]:
 
 
 # ----------------------------------------------------------------- runs
-async def record_score(db, doc: dict, score: int, coins: int, revives: Optional[int] = None) -> bool:
+async def record_score(db, doc: dict, score: int, coins: int, revives: Optional[int] = None, contest_open: bool = True) -> bool:
     """Apply an accepted run to the player; True when it is a new record.
 
     A run without a revive (`revives == 0`) also counts for the contest ranking
     (`clean_score`): paid keys buy revives, so the prize ranking only looks at runs that
     used none. A 1.0.x submission does not say, so it never changes `clean_score`."""
     update: dict = {"$max": {"high_score": score}, "$inc": {"total_coins": coins, "runs": 1}, "$set": {"updated_at": now()}}
-    clean = revives == 0
+    clean = revives == 0 and contest_open
     if clean:
         update["$max"]["clean_score"] = score
     before = await db.players.find_one_and_update({"_id": doc["_id"]}, update, return_document=ReturnDocument.BEFORE)
@@ -510,7 +558,7 @@ def payload_hash(payload: dict) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-async def finish_run(db, doc: dict, run_id: str, payload: dict) -> dict:
+async def finish_run(db, doc: dict, run_id: str, payload: dict, state=None) -> dict:
     """Validate and apply a finished run. Same payload twice returns the stored result."""
     player_id = str(doc["_id"])
     run = await db.runs.find_one({"run_id": run_id, "player_id": player_id})
@@ -539,7 +587,7 @@ async def finish_run(db, doc: dict, run_id: str, payload: dict) -> dict:
     accepted = not reasons
     new_record = False
     if accepted:
-        new_record = await record_score(db, doc, report.score, report.coins, report.revives)
+        new_record = await record_score(db, doc, report.score, report.coins, report.revives, await contest_accepts_runs(db, state))
         stats = missions.clamp_stats(payload.get("stats"), report.distance)
         await apply_missions(db, player_id, missions.RunStats(distance=report.distance, coins=report.coins, **stats))
     else:

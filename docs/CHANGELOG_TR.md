@@ -366,3 +366,17 @@ Bu ortamda **çalıştırılan** testler:
 - **Kurallar sayfası** `docs/yarisma.html` (TR + EN): ücretsiz katılım, beceri yarışması (çekiliş değil), devamsız koşu kuralı, 14 gün önceden bitiş duyurusu, hile = diskalifiye, 18 yaş altı için veli, Apple ve Google'ın tarafı olmadığı, teslimat. Oyundaki "Kurallar" bağlantısı buraya gider.
 - **Yönetici kullanımı** (yayın sonrası): hedefe ulaşınca `POST /api/v2/admin/contest {"ends_at": "2027-02-01T18:00:00+03:00"}`; resmi Play sayısını göstermek için `{"count_override": 123456}`; yarışmayı gizlemek için `{"enabled": false}`.
 - **Testler**: `tests/contest.test.ts` (ilerleme ve aşama okuma), `backend/tests/unit/test_contest.py` (aşama kuralı), `backend/tests/api/test_v2.py` (devamsız sıralama, yönetici kontrolleri; CI'da gerçek MongoDB ile). Ön yüz: tsc, lint, 51 birim testi geçti. Sunucu testleri yalnız CI'da koşar. Gerçek cihazda denenmedi.
+
+## 21. Sürüm 2.0.7 (12): kazanan paneli
+
+| | |
+|---|---|
+| Sürüm | **2.0.7**, versionCode **12** |
+| Neden | Yarışma bitince kazananın kendini kanıtlaması gerekir; takma adı gören herkes "benim" diyebilir. Adres oyunda toplanmaz (KVKK, Veri güvenliği formu değişmez), kanıt oyundan gelir. |
+
+- **Bitiş anı donar**: duyurulan bitiş tarihi geçince sunucu devamsız koşuları yarışma sıralamasına almayı bırakır (`services.contest_accepts_runs`, 10 saniye önbellek); Dünya sıralaması normal işler.
+- **Kazanan bir kez belirlenir**: bitişten sonraki ilk `/api/v2/contest` isteğinde devamsız sıralamanın birincisi `settings.contest.winner` olarak kaydedilir; eşzamanlı istekler tek karar görür (`decide_contest_winner`). Kayıt: oyuncu, takma ad, skor, 8 karakterlik **talep kodu**, karar zamanı.
+- **Yalnız kazananın oyununda**: "Tebrikler, kazandın! 🎉" kartı, talep kodu ve **"Bize yaz"** düğmesi. Düğme e-posta uygulamasını konu ve gövde hazır olarak açar (`claimMailto`): takma ad, talep kodu, boş "Ad Soyad / Teslimat adresi / Telefon" satırları. Herkes "Kazanan: … (… puan)" görür. Kod başkasının isteğinde hiç dönmez (`claim_code` yalnız `is_me` için dolu).
+- **Yönetici**: `GET /api/v2/admin/contest` kazananı ve talep kodunu gösterir (gelen e-postayla karşılaştır). `POST {"clear_winner": true}` kararı siler (diskalifiye); bir sonraki istek yeniden karar verir. `clear_ends_at` de kararı siler.
+- **Kurallar sayfası §8** talep kodu akışına göre güncellendi (TR + EN).
+- **Testler**: `backend/tests/api/test_v2.py` kazanan senaryosu (tek karar, kod yalnız kazanana, bitişten sonraki koşu sayılmaz, diskalifiye yolu); karar mantığı sahte veritabanıyla yerelde de koştu. `tests/contest.test.ts` e-posta bağlantısı. Ön yüz: tsc, lint, 52 test geçti. Web derlemesiyle ekran doğrulandı; gerçek cihazda denenmedi.
