@@ -114,6 +114,14 @@ export function bakeGroup(
       else tmpColor.setRGB(1, 1, 1);
       normalMatrix.getNormalMatrix(matrix);
       const count = index ? index.count : pos.count;
+      // 2.1.1: plain float attributes take a direct path (same arithmetic as Vector3.applyMatrix4,
+      // applyMatrix3 and normalize, so the result is identical); a chunk rebake was ~10k vertices of
+      // method calls and showed as a hitch every 30 m. Anything unusual uses the general path below.
+      if (plain(pos, 3) && plain(nrm, 3) && (!uv || plain(uv, 2)) && (!index || !(index as AttrFlags).isInterleavedBufferAttribute)) {
+        v = bakeFast(pos.array as ArrayLike<number>, nrm.array as ArrayLike<number>, uv ? (uv.array as ArrayLike<number>) : null, index ? (index.array as ArrayLike<number>) : null,
+          count, matrix.elements, normalMatrix.elements, tmpColor, positions, normals, colors, uvs, v);
+        continue;
+      }
       for (let k = 0; k < count; k++, v++) {
         const i = index ? index.getX(k) : k;
         tmpPos.fromBufferAttribute(pos, i).applyMatrix4(matrix);
@@ -138,8 +146,7 @@ export function bakeGroup(
     geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     if (uvs) geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-    geometry.computeBoundingSphere();
-    geometry.computeBoundingBox();
+    setBounds(geometry, positions);
     const cachedMaterial = materialCache.get(b.key);
     const material: THREE.Material = cachedMaterial ?? b.template.clone();
     if (!cachedMaterial) {
@@ -150,6 +157,85 @@ export function bakeGroup(
     parts.push({ geometry, material });
   }
   return { parts, kept };
+}
+
+type AttrFlags = { isInterleavedBufferAttribute?: boolean; normalized?: boolean; itemSize?: number; array?: unknown };
+
+/**
+ * Same result as computeBoundingSphere() + computeBoundingBox() on a geometry whose only attribute that
+ * matters is `positions` (no morph targets), in two plain loops instead of three passes of Vector3 calls.
+ */
+function setBounds(geometry: THREE.BufferGeometry, p: Float32Array) {
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i], y = p[i + 1], z = p[i + 2];
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    minZ = Math.min(minZ, z);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+    maxZ = Math.max(maxZ, z);
+  }
+  const box = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  const cx = center.x, cy = center.y, cz = center.z;
+  let maxRadiusSq = 0;
+  for (let i = 0; i < p.length; i += 3) {
+    const dx = cx - p[i], dy = cy - p[i + 1], dz = cz - p[i + 2];
+    maxRadiusSq = Math.max(maxRadiusSq, dx * dx + dy * dy + dz * dz);
+  }
+  geometry.boundingSphere = new THREE.Sphere(center, Math.sqrt(maxRadiusSq));
+  geometry.boundingBox = box;
+}
+
+/** A plain, non-interleaved, non-normalised float attribute with the expected item size. */
+function plain(attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, itemSize: number): boolean {
+  const a = attr as unknown as AttrFlags;
+  return !a.isInterleavedBufferAttribute && !a.normalized && a.itemSize === itemSize && a.array instanceof Float32Array;
+}
+
+/** Writes `count` vertices from typed arrays into the merged arrays starting at `v`; returns the next free vertex. */
+function bakeFast(
+  pos: ArrayLike<number>, nrm: ArrayLike<number>, uv: ArrayLike<number> | null, index: ArrayLike<number> | null, count: number,
+  me: ArrayLike<number>, ne: ArrayLike<number>, color: THREE.Color,
+  positions: Float32Array, normals: Float32Array, colors: Float32Array, uvs: Float32Array | null, v: number,
+): number {
+  const e0 = me[0], e1 = me[1], e2 = me[2], e3 = me[3], e4 = me[4], e5 = me[5], e6 = me[6], e7 = me[7];
+  const e8 = me[8], e9 = me[9], e10 = me[10], e11 = me[11], e12 = me[12], e13 = me[13], e14 = me[14], e15 = me[15];
+  const n0 = ne[0], n1 = ne[1], n2 = ne[2], n3 = ne[3], n4 = ne[4], n5 = ne[5], n6 = ne[6], n7 = ne[7], n8 = ne[8];
+  const cr = color.r, cg = color.g, cb = color.b;
+  for (let k = 0; k < count; k++, v++) {
+    const i = index ? index[k] : k;
+    const i3 = i * 3;
+    // Vector3.applyMatrix4
+    const x = pos[i3], y = pos[i3 + 1], z = pos[i3 + 2];
+    const w = 1 / (e3 * x + e7 * y + e11 * z + e15);
+    const o3 = v * 3;
+    positions[o3] = (e0 * x + e4 * y + e8 * z + e12) * w;
+    positions[o3 + 1] = (e1 * x + e5 * y + e9 * z + e13) * w;
+    positions[o3 + 2] = (e2 * x + e6 * y + e10 * z + e14) * w;
+    // Vector3.applyMatrix3, then normalize (divide by the length, or by 1 for a zero vector)
+    const a = nrm[i3], b = nrm[i3 + 1], c = nrm[i3 + 2];
+    let nx = n0 * a + n3 * b + n6 * c;
+    let ny = n1 * a + n4 * b + n7 * c;
+    let nz = n2 * a + n5 * b + n8 * c;
+    const inv = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+    nx *= inv;
+    ny *= inv;
+    nz *= inv;
+    normals[o3] = nx;
+    normals[o3 + 1] = ny;
+    normals[o3 + 2] = nz;
+    colors[o3] = cr;
+    colors[o3 + 1] = cg;
+    colors[o3 + 2] = cb;
+    if (uvs) {
+      uvs[v * 2] = uv ? uv[i * 2] : 0;
+      uvs[v * 2 + 1] = uv ? uv[i * 2 + 1] : 0;
+    }
+  }
+  return v;
 }
 
 function isVisibleUpTo(o: THREE.Object3D, root: THREE.Object3D): boolean {

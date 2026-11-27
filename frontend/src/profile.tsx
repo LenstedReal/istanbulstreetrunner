@@ -218,7 +218,7 @@ export const reviveCost = (revivesUsed: number) => Math.pow(2, revivesUsed);
 const SESSION_MAX_AGE_MS = 2.5 * 60 * 60 * 1000;
 /** Offline grace for an expired subscription before the phone can re-check it. */
 const AD_FREE_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
-export const APP_VERSION = Constants.expoConfig?.version ?? "2.1.0";
+export const APP_VERSION = Constants.expoConfig?.version ?? "2.1.1";
 
 const randomNickname = () => `Koşucu${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -311,6 +311,9 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       } catch {
         hintsSeen = [];
       }
+      // 2.1.1: a damaged value that parses to something else must not reach .includes() / .map() later
+      if (!Array.isArray(localScores)) localScores = [];
+      if (!Array.isArray(hintsSeen)) hintsSeen = [];
       const nick = (nickname as string) || randomNickname();
       if (!nickname) await storage.setItem(KEYS.nickname, nick);
       // 1.0.x kept only a shadows switch; carry it into the graphics settings once.

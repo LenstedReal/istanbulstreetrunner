@@ -2,7 +2,7 @@ import { ExpoWebGLRenderingContext, GLView } from "expo-gl";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Share, StyleSheet, Text, TextInput, View, type GestureResponderEvent } from "react-native";
+import { AppState, Platform, Share, StyleSheet, Text, TextInput, View, type GestureResponderEvent } from "react-native";
 
 import { ads } from "@/src/ads/ads";
 import { knownAudience, loadAudience, saveAudience, useAudience } from "@/src/age";
@@ -366,6 +366,26 @@ export default function GameScreen() {
     audio.pauseMusic();
     setMode("paused");
   }, []);
+
+  // 2.1.1: leaving the app in the middle of a run (home button, a call) pauses it; it used to carry on the
+  // moment the game came back, before the player could react.
+  const pausedInBackgroundRef = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active") {
+        if (modeRef.current === "playing" && engineRef.current?.isRunning()) {
+          pausedInBackgroundRef.current = true;
+          pause();
+        }
+      } else if (pausedInBackgroundRef.current) {
+        pausedInBackgroundRef.current = false;
+        // Android restarts the music that was playing when the app left; the pause sheet stays quiet,
+        // as it does after the pause button.
+        if (modeRef.current === "paused") audio.pauseMusic();
+      }
+    });
+    return () => sub.remove();
+  }, [pause]);
 
   const resume = useCallback(() => {
     engineRef.current?.resume();

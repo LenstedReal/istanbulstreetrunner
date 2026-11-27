@@ -29,12 +29,12 @@ export function configureRevenueCat(): boolean {
 }
 
 export function isPremium(customerInfo: CustomerInfo): boolean {
-  return Boolean(customerInfo.entitlements.active[PREMIUM_ENTITLEMENT]);
+  return Boolean(customerInfo?.entitlements?.active?.[PREMIUM_ENTITLEMENT]);
 }
 
 /** Expiry of the active premium entitlement in ms, or null when it does not expire or is unknown. */
 export function premiumExpiry(customerInfo: CustomerInfo): number | null {
-  const ent = customerInfo.entitlements.active[PREMIUM_ENTITLEMENT];
+  const ent = customerInfo?.entitlements?.active?.[PREMIUM_ENTITLEMENT];
   const date = ent?.expirationDate;
   if (!date) return null;
   const ms = Date.parse(date);

@@ -424,3 +424,17 @@ Bu ortamda **çalıştırılan** testler:
 - `scripts/build_legal_pages.py` artık yan dizindeki site deposuna yazar (`SITE_REPO` ile başka yol verilebilir); site deposu yoksa açıklayarak durur.
 - `docs/` içinde yalnız bu günlük kaldı.
 - Gizli depoda dikkat: GitHub Actions dakikaları (ayda 2.000) ve artifact depolama (500 MB) sınırlıdır; artifact saklama süresi zaten 7 gün (mapping 30 gün). Eski çalıştırmaları silmek depolamayı boşaltır.
+
+## 25. Sürüm 2.1.1 (15): akıcılık ve küçük düzeltmeler
+
+| | |
+|---|---|
+| Sürüm | **2.1.1**, versionCode **15** |
+| Neden | Play Console uyarıları (büyük ekran, uçtan uca ekran, BitmapFactory, R8) ve iki oyuncuda görülen JS kilitlenmesi için kod baştan sona incelendi. Yalnız gerekli düzeltmeler; büyük değişiklik yok. |
+
+- **Akıcılık** (`src/game/merge.ts`): sokak her 30 metrede bir sonraki parçayı tek parça hâline getiriyor (yaklaşık 10.000 köşe). Bu iş köşe başına Vector3 çağrılarıyla yapılıyordu ve koşu sırasında 30 metrede bir kısa takılmaya yol açabiliyordu. Artık aynı aritmetik düz dizilerle yapılıyor; sınır kutusu ve küresi de iki basit döngüde hesaplanıyor. Çıktı eskisiyle bit bit aynı (her semt karşılaştırıldı, yaklaşık 4,4 milyon köşe). JIT'siz ölçümde parça başına süre 30 ms'den 9 ms'ye indi.
+- **Arka plana alınca duraklama** (`app/index.tsx`): koşu sırasında oyundan çıkılırsa (ana ekran tuşu, gelen arama) koşu duraklatılır, dönüşte duraklatma ekranı açılır; müzik de duraklatma tuşundaki gibi susar. Eskiden oyun açılır açılmaz koşu kaldığı yerden devam ediyor, oyuncu tepki veremeden çarpabiliyordu.
+- **Büyük ekran** (`plugins/withAndroidGameCategory.js`): manifeste `android:appCategory="game"` eklendi. Android 16 ve sonrası tabletlerde ve katlanabilirlerde oyunların dikey kilidi korunur; telefonlarda değişiklik yok.
+- **Sağlamlık**: RevenueCat abonelik dinleyicisi eksik alan gelirse hata vermez (`src/subscription.ts`); telefonda bozulmuş bir skor ya da ipucu listesi boş liste sayılır (`src/profile.tsx`).
+- **Dokunulmayanlar**: sunucu (Render) ve backend; grafik ayarları, R8 ayarları ve kütüphane sürümleri aynı. Uçtan uca ekran (StatusBar, Material), R8 ve BitmapFactory önerileri kütüphanelerin kendi kodundan geliyor; oyunun kodu bu API'leri çağırmıyor. Hata yakalama katmanı bilerek eklenmedi (yutulan bir hata oyunu donmuş bırakabilir); kilitlenmenin asıl nedeni Play Console'daki hata kaydı gelince düzeltilecek.
+- **Testler**: 58 test geçti, tsc temiz; değişen dosyalarda lint temiz (bu ortamda import kuralları çalışmadı, CI tam lint yapar). `expo config --type introspect` ile manifest doğrulandı: `appCategory="game"`, versionCode 15, dikey. Gerçek cihazda denenmedi.
