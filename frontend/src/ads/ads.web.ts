@@ -22,6 +22,10 @@ export interface Ads {
   showInterstitial: () => Promise<boolean>;
   /** Resolves true if the user earned the reward. */
   showRewarded: () => Promise<boolean>;
+  /** Diagnostics build only: what the ad SDK, consent and each ad unit last reported. */
+  diagnostics?: () => string;
+  /** Diagnostics build only: Google's Ad Inspector (opens on registered test devices). */
+  openAdInspector?: () => Promise<void>;
 }
 
 // Web preview: no ads. Callers treat `available === false` as "skip the ad".

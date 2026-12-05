@@ -46,8 +46,21 @@ function buildAds(): Ads {
 
   // Personalisation follows the UMP/TCF consent signal the SDK reads itself.
   const request = {};
-  let interstitial = InterstitialAd.createForAdRequest(interstitialId, request);
-  let rewarded = RewardedAd.createForAdRequest(rewardedId, request);
+  // Diagnostics: the last thing each step reported, shown from Settings (tap the version 7 times).
+  const diag = { sdk: "not started", consent: "not asked", interstitial: "not requested", rewarded: "not requested" };
+  const errText = (e: any) => `${e?.code ?? ""} ${e?.message ?? String(e)}`.trim();
+  const track = (ad: any, key: "interstitial" | "rewarded") => {
+    try {
+      // a rewarded ad reports loading with its own event type
+      ad.addAdEventListener(key === "rewarded" ? RewardedAdEventType.LOADED : AdEventType.LOADED, () => (diag[key] = "LOADED " + new Date().toLocaleTimeString()));
+      ad.addAdEventListener(AdEventType.ERROR, (e: any) => (diag[key] = "ERROR " + errText(e)));
+    } catch {
+      /* diagnostics only */
+    }
+    return ad;
+  };
+  let interstitial = track(InterstitialAd.createForAdRequest(interstitialId, request), "interstitial");
+  let rewarded = track(RewardedAd.createForAdRequest(rewardedId, request), "rewarded");
   let initialized = false;
   let initializing: Promise<boolean> | null = null;
   let canRequest = false;
@@ -75,14 +88,21 @@ function buildAds(): Ads {
   const preload = () => {
     if (!initialized) return;
     try {
-      if (!interstitial.loaded) interstitial.load();
-      if (!rewarded.loaded) rewarded.load();
+      if (!interstitial.loaded) {
+        diag.interstitial = "requested " + new Date().toLocaleTimeString();
+        interstitial.load();
+      }
+      if (!rewarded.loaded) {
+        diag.rewarded = "requested " + new Date().toLocaleTimeString();
+        rewarded.load();
+      }
     } catch {
       /* ignore: next attempt reloads */
     }
   };
 
   const readConsent = (info: any) => {
+    diag.consent = `status=${info?.status ?? "?"} canRequestAds=${info?.canRequestAds} privacyOptions=${info?.privacyOptionsRequirementStatus ?? "?"}`;
     canRequest = Boolean(info?.canRequestAds);
     privacyRequired = info?.privacyOptionsRequirementStatus === AdsConsentPrivacyOptionsRequirementStatus?.REQUIRED;
   };
@@ -99,6 +119,7 @@ function buildAds(): Ads {
       }
     } catch (error) {
       console.warn("[ads] consent flow failed", error);
+      diag.consent = "ERROR " + errText(error);
       try {
         readConsent(await AdsConsent.getConsentInfo());
       } catch {
@@ -111,7 +132,10 @@ function buildAds(): Ads {
   // is tried again the next time an ad is wanted instead of leaving ads off until a restart;
   // once started, a call reloads any ad that is missing (an earlier "no fill" is not final).
   const initialize = (): Promise<boolean> => {
-    if (audience === null) return Promise.resolve(false);
+    if (audience === null) {
+      diag.sdk = "waiting for the age screen";
+      return Promise.resolve(false);
+    }
     if (initialized) {
       preload();
       return Promise.resolve(true);
@@ -119,14 +143,21 @@ function buildAds(): Ads {
     if (!initializing) {
       initializing = (async () => {
         try {
+          diag.sdk = "asking consent";
           await gatherConsent();
-          if (!canRequest) return false;
+          if (!canRequest) {
+            diag.sdk = "stopped: consent does not allow ad requests";
+            return false;
+          }
+          diag.sdk = "initializing";
           await mobileAds().initialize();
           initialized = true;
+          diag.sdk = "initialized";
           preload();
           return true;
         } catch (error) {
           console.warn("[ads] initialize failed", error);
+          diag.sdk = "ERROR " + errText(error);
           return false;
         } finally {
           initializing = null;
@@ -153,6 +184,21 @@ function buildAds(): Ads {
       }
     },
 
+    diagnostics: () =>
+      [
+        `build: ${testMode ? "TEST ads" : "REAL ads"}${__DEV__ ? " (dev)" : ""}`,
+        `interstitial unit: ${interstitialId}`,
+        `rewarded unit: ${rewardedId}`,
+        `age group: ${audience ?? "not chosen"}`,
+        `SDK: ${diag.sdk}`,
+        `consent: ${diag.consent}`,
+        `interstitial: ${diag.interstitial}`,
+        `rewarded: ${diag.rewarded}`,
+      ].join("\n"),
+    async openAdInspector() {
+      await mobileAds().openAdInspector();
+    },
+
     interstitialReady: () => initialized && !showing && Boolean(interstitial.loaded),
 
     showInterstitial() {
@@ -172,7 +218,7 @@ function buildAds(): Ads {
           showing = false;
           timers.forEach(clearTimeout);
           offs.forEach((off) => off());
-          interstitial = InterstitialAd.createForAdRequest(interstitialId, request);
+          interstitial = track(InterstitialAd.createForAdRequest(interstitialId, request), "interstitial");
           preload();
           resolve(ok);
         };
@@ -202,7 +248,7 @@ function buildAds(): Ads {
           showing = false;
           timers.forEach(clearTimeout);
           offs.forEach((off) => off());
-          rewarded = RewardedAd.createForAdRequest(rewardedId, request);
+          rewarded = track(RewardedAd.createForAdRequest(rewardedId, request), "rewarded");
           preload();
           resolve(ok);
         };
