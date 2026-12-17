@@ -81,6 +81,15 @@ export default function GameScreen() {
   const [introDone, setIntroDone] = useState(false);
   // 3.0.0 opening: the LenstedReal brand film first, then the 8–20 s loading screen.
   const [brandDone, setBrandDone] = useState(false);
+  // Last safety net for the opening: brand film (≤ 16.3 s) + loading screen (≤ 21.5 s). Whatever
+  // goes wrong on a phone, the menu is reachable after this.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setBrandDone(true);
+      setIntroDone(true);
+    }, 40_000);
+    return () => clearTimeout(t);
+  }, []);
   /** Play was tapped and waits (at most 4 s) for the server's run session. */
   const [starting, setStarting] = useState(false);
   const startingRef = useRef(false);

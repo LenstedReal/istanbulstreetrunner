@@ -17,8 +17,8 @@ import { useT } from "@/src/i18n";
 import { makeStyles } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
-/** 3.0.0: after the brand film, never shorter than 8 s (the server keeps waking meanwhile)… */
-const MIN_MS = 8000;
+/** 3.0.0: after the brand film, never shorter than 15 s (the server keeps waking meanwhile)… */
+const MIN_MS = 15_000;
 /** …and never longer than 20 s, even when the server is still asleep (runs are then queued). */
 const MAX_MS = 20_000;
 const TIP_MS = 2200;
@@ -67,6 +67,10 @@ export function IntroOverlay({ active, ready, serverReady, waking, onDone }: Pro
   const pulse = useSharedValue(1);
   const progress = useSharedValue(0);
   const doneRef = useRef(false);
+  const onDoneRef = useRef(onDone);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
 
   useEffect(() => {
     if (!active) return;
@@ -89,10 +93,22 @@ export function IntroOverlay({ active, ready, serverReady, waking, onDone }: Pro
     const timer = setTimeout(() => {
       doneRef.current = true;
       progress.set(withTiming(1, { duration: 400 }));
-      setTimeout(onDone, 500);
+      setTimeout(() => onDoneRef.current(), 500);
     }, wait);
     return () => clearTimeout(timer);
-  }, [active, ready, serverReady, onDone, progress]);
+  }, [active, ready, serverReady, progress]);
+
+  // Hard limit, set once when the screen becomes active: the menu opens after 20 s whatever the
+  // server, the account or the 3D scene are doing (runs are then queued for the leaderboard).
+  useEffect(() => {
+    if (!active) return;
+    const hard = setTimeout(() => {
+      if (doneRef.current) return;
+      doneRef.current = true;
+      onDoneRef.current();
+    }, MAX_MS + 1500);
+    return () => clearTimeout(hard);
+  }, [active]);
 
   // The last lines wait for the server when it is still waking.
   const key = waking && !serverReady && tip >= TIPS.length - 2 ? "intro.loadingWaking" : TIPS[tip];
