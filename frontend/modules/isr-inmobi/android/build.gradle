@@ -1,0 +1,27 @@
+// 3.0.0: InMobi (primary ad network) for Istanbul Street Runner. Local Expo module, Android only.
+// InMobi 11.x is on Google Play's Families Self-Certified Ads SDK list (10.5.5 or later).
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.isrinmobi'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.isrinmobi"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles("proguard-rules.pro")
+  }
+}
+
+dependencies {
+  implementation "com.inmobi.monetization:inmobi-ads-kotlin:11.1.1"
+  // Required by the InMobi SDK (InMobi Android integration guide). OkHttp/Okio, coroutines,
+  // core-ktx and the advertising-id library already come with React Native / Google Mobile Ads.
+  implementation "androidx.browser:browser:1.8.0"
+  implementation "com.squareup.picasso:picasso:2.8"
+  implementation "androidx.media3:media3-exoplayer:1.4.1"
+}

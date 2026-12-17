@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 
 import type { Ads, Audience } from "./ads.web";
+import { inmobi } from "./inmobi";
 
 // Guarded require: Expo Go has no native AdMob module, development/production builds do.
 let native: any = null;
@@ -34,7 +35,7 @@ const LOAD_WAIT_MS = 8000; // longest wait for a rewarded ad the player asked fo
 const OPEN_WATCHDOG_MS = 120_000; // an opened ad that never reports "closed" still settles
 
 function buildAds(): Ads {
-  const { AdEventType, AdsConsent, AdsConsentPrivacyOptionsRequirementStatus, InterstitialAd, MaxAdContentRating, RewardedAd, RewardedAdEventType, TestIds, default: mobileAds } = native;
+  const { AdEventType, AdsConsent, AdsConsentPrivacyOptionsRequirementStatus, AdsConsentStatus, InterstitialAd, MaxAdContentRating, RewardedAd, RewardedAdEventType, TestIds, default: mobileAds } = native;
 
   const prodInterstitial = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL : process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL;
   const prodRewarded = Platform.OS === "ios" ? process.env.EXPO_PUBLIC_ADMOB_IOS_REWARDED : process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED;
@@ -52,6 +53,9 @@ function buildAds(): Ads {
   let initializing: Promise<boolean> | null = null;
   let canRequest = false;
   let privacyRequired = false;
+  // True only when the consent service gave no answer at all (e.g. the AdMob account cannot
+  // serve the consent message). A real "no" from the player never sets it.
+  let consentUnavailable = false;
   let showing = false;
   // Play Families policy: nothing is requested until the neutral age screen has answered.
   let audience: Audience | null = null;
@@ -83,6 +87,7 @@ function buildAds(): Ads {
   };
 
   const readConsent = (info: any) => {
+    consentUnavailable = false;
     canRequest = Boolean(info?.canRequestAds);
     privacyRequired = info?.privacyOptionsRequirementStatus === AdsConsentPrivacyOptionsRequirementStatus?.REQUIRED;
   };
@@ -100,9 +105,14 @@ function buildAds(): Ads {
     } catch (error) {
       console.warn("[ads] consent flow failed", error);
       try {
-        readConsent(await AdsConsent.getConsentInfo());
+        const info = await AdsConsent.getConsentInfo();
+        readConsent(info);
+        // Status still unknown after a failed flow: the service never answered. "Required" (the
+        // player has not answered yet) is not the same and keeps every ad off.
+        if (!canRequest && AdsConsentStatus && info?.status === AdsConsentStatus.UNKNOWN) consentUnavailable = true;
       } catch {
         canRequest = false;
+        consentUnavailable = true;
       }
     }
   };
@@ -142,6 +152,7 @@ function buildAds(): Ads {
     initialize,
 
     canRequestAds: () => canRequest,
+    consentUnavailable: () => consentUnavailable,
     privacyOptionsRequired: () => privacyRequired,
 
     async showPrivacyOptions() {
@@ -221,4 +232,85 @@ function buildAds(): Ads {
   };
 }
 
-export const ads: Ads = native ? buildAds() : noAds;
+const admob: Ads = native ? buildAds() : noAds;
+
+const INMOBI_REWARDED_WAIT_MS = 5000; // the player is waiting: then AdMob gets its own chance
+const INMOBI_BACKGROUND_WAIT_MS = 30_000;
+
+/**
+ * 3.0.0: InMobi first, AdMob as the fallback. Consent (Google UMP, TCF) and the age settings are
+ * gathered once through the AdMob module and apply to both; InMobi reads the TCF/GPP consent
+ * from the consent platform itself and runs age-restricted (no device ids) for children and
+ * teens. Without InMobi ids (or in a plain test build) this is exactly the AdMob-only behaviour.
+ */
+function withInMobi(fallback: Ads): Ads {
+  if (!inmobi.configured || !fallback.available) return fallback;
+  let showing = false;
+  const preloadInMobi = () => {
+    if (!inmobi.ready("interstitial")) void inmobi.load("interstitial", INMOBI_BACKGROUND_WAIT_MS);
+    if (!inmobi.ready("rewarded")) void inmobi.load("rewarded", INMOBI_BACKGROUND_WAIT_MS);
+  };
+
+  const initialize = async (): Promise<boolean> => {
+    const admobOk = await fallback.initialize(); // asks for consent first (and needs the age)
+    // A "no" from the player stops every ad. When Google's consent service gives no answer at all
+    // (it depends on the AdMob account), InMobi still runs: it finds EEA/UK traffic itself and
+    // serves no personalised ads there without a consent signal; children stay age-restricted.
+    if (!fallback.canRequestAds() && !fallback.consentUnavailable?.()) return false;
+    const inmobiOk = await inmobi.initialize();
+    if (inmobiOk) preloadInMobi();
+    return inmobiOk || admobOk;
+  };
+
+  return {
+    available: true,
+    setAudience(audience: Audience) {
+      fallback.setAudience(audience);
+      inmobi.setAgeRestricted(audience === "child" || audience === "teen");
+    },
+    initialize,
+    canRequestAds: () => fallback.canRequestAds(),
+    privacyOptionsRequired: () => fallback.privacyOptionsRequired(),
+    showPrivacyOptions: () => fallback.showPrivacyOptions(),
+
+    interstitialReady: () => !showing && (inmobi.ready("interstitial") || fallback.interstitialReady()),
+
+    async showInterstitial() {
+      if (showing) return false;
+      if (inmobi.ready("interstitial")) {
+        showing = true;
+        try {
+          const shown = await inmobi.show("interstitial");
+          if (shown.displayed) return true;
+        } finally {
+          showing = false;
+          preloadInMobi();
+        }
+      } else {
+        preloadInMobi();
+      }
+      return fallback.showInterstitial();
+    },
+
+    async showRewarded() {
+      if (showing) return false;
+      // The player asked for this ad: start everything now if the launch-time start failed.
+      if (!(await initialize())) return false;
+      showing = true;
+      try {
+        const loaded = inmobi.ready("rewarded") || (await inmobi.load("rewarded", INMOBI_REWARDED_WAIT_MS));
+        if (loaded) {
+          const shown = await inmobi.show("rewarded");
+          // Watched (or skipped) an InMobi ad: that is the answer, no second ad on top of it.
+          if (shown.displayed) return shown.rewarded;
+        }
+      } finally {
+        showing = false;
+        preloadInMobi();
+      }
+      return fallback.showRewarded();
+    },
+  };
+}
+
+export const ads: Ads = withInMobi(admob);

@@ -17,17 +17,48 @@ import { useT } from "@/src/i18n";
 import { makeStyles } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
-const MIN_MS = 3000; // never shorter than 3 s
-const MAX_MS = 7000; // never longer than 7 s, even on a slow device
-const TIPS = ["intro.loadingRunner", "intro.loadingCity", "intro.almost"] as const;
+/** 3.0.0: after the brand film, never shorter than 8 s (the server keeps waking meanwhile)… */
+const MIN_MS = 8000;
+/** …and never longer than 20 s, even when the server is still asleep (runs are then queued). */
+const MAX_MS = 20_000;
+const TIP_MS = 2200;
+const TIPS = [
+  "intro.loadingCity",
+  "intro.loadingLand",
+  "intro.loadingRunner",
+  "intro.loadingStreets",
+  "intro.loadingGalata",
+  "intro.loadingSea",
+  "intro.loadingGulls",
+  "intro.loadingTram",
+  "intro.loadingSimit",
+  "intro.loadingDistricts",
+  "intro.loadingBalat",
+  "intro.loadingKadikoy",
+  "intro.loadingSultanahmet",
+  "intro.loadingLights",
+  "intro.loadingServer",
+  "intro.almost",
+] as const;
 
 interface Props {
+  /** The brand film is over: the loading screen starts counting. */
+  active: boolean;
+  /** The 3D scene and the profile are ready. */
   ready: boolean;
+  /** The server answered (account connected and a run session waiting), or there is nothing to wait for. */
+  serverReady: boolean;
+  /** The server is waking up (free plan, about a minute). */
+  waking: boolean;
   onDone: () => void;
 }
 
-/** Animated launch screen: logo drop-in, progress bar and a rotating tip. */
-export function IntroOverlay({ ready, onDone }: Props) {
+/**
+ * Loading screen after the brand film: logo, progress bar and rotating lines about the city being
+ * built. It stays 8–20 s, which gives Render's free plan time to wake up, so the first run already
+ * has a server session and goes straight to the world leaderboard.
+ */
+export function IntroOverlay({ active, ready, serverReady, waking, onDone }: Props) {
   const styles = useStyles();
   const t = useT();
   const start = useRef(0);
@@ -38,29 +69,33 @@ export function IntroOverlay({ ready, onDone }: Props) {
   const doneRef = useRef(false);
 
   useEffect(() => {
+    if (!active) return;
     start.current = Date.now();
-  }, []);
-
-  useEffect(() => {
     logo.set(withSpring(1, { damping: 12, stiffness: 120 }));
     pulse.set(withDelay(600, withRepeat(withSequence(withTiming(1.04, { duration: 700, easing: Easing.inOut(Easing.quad) }), withTiming(1, { duration: 700, easing: Easing.inOut(Easing.quad) })), -1)));
-    // Slow fill while loading; it is pushed to 100 % once the scene is ready.
-    progress.set(withTiming(0.8, { duration: MAX_MS, easing: Easing.out(Easing.cubic) }));
-    const tipTimer = setInterval(() => setTip((i) => (i + 1) % TIPS.length), 1800);
-    return () => clearInterval(tipTimer);
-  }, [logo, pulse, progress]);
+    // Slow fill while loading; it is pushed to 100 % when everything is ready.
+    progress.set(withTiming(0.9, { duration: MAX_MS, easing: Easing.out(Easing.cubic) }));
+    const tipTimer = setInterval(() => setTip((i) => Math.min(i + 1, TIPS.length - 1)), TIP_MS);
+    return () => {
+      clearInterval(tipTimer);
+    };
+  }, [active, logo, pulse, progress]);
 
   useEffect(() => {
-    if (doneRef.current) return;
-    const elapsed = start.current ? Date.now() - start.current : 0;
-    const wait = ready ? Math.max(MIN_MS - elapsed, 0) : Math.max(MAX_MS - elapsed, 0);
+    if (!active || doneRef.current || !start.current) return;
+    const elapsed = Date.now() - start.current;
+    const allReady = ready && serverReady;
+    const wait = allReady ? Math.max(MIN_MS - elapsed, 0) : Math.max(MAX_MS - elapsed, 0);
     const timer = setTimeout(() => {
       doneRef.current = true;
-      progress.set(withTiming(1, { duration: 350 }));
-      setTimeout(onDone, 450);
+      progress.set(withTiming(1, { duration: 400 }));
+      setTimeout(onDone, 500);
     }, wait);
     return () => clearTimeout(timer);
-  }, [ready, onDone, progress]);
+  }, [active, ready, serverReady, onDone, progress]);
+
+  // The last lines wait for the server when it is still waking.
+  const key = waking && !serverReady && tip >= TIPS.length - 2 ? "intro.loadingWaking" : TIPS[tip];
 
   const logoStyle = useAnimatedStyle(() => ({
     opacity: logo.get(),
@@ -83,7 +118,7 @@ export function IntroOverlay({ ready, onDone }: Props) {
           <Animated.View style={[styles.fill, barStyle]} />
         </View>
         <Text style={styles.tip} testID="intro-tip">
-          {t(TIPS[tip])}
+          {t(key)}
         </Text>
       </View>
     </Animated.View>
@@ -97,7 +132,8 @@ const useStyles = makeStyles((colors) => ({
     right: 0,
     top: 0,
     bottom: 0,
-    backgroundColor: colors.surfaceInverse,
+    // Black like the brand film before it, so there is no flash between the two.
+    backgroundColor: "#000",
     alignItems: "center",
     justifyContent: "center",
     gap: spacing.xl,

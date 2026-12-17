@@ -59,7 +59,7 @@ export function GameOverSheet({
   const [askedRecovery, setAskedRecovery] = useState(false);
   if (recoveryCode && onRecovery && !askedRecovery) setAskedRecovery(true);
   const note =
-    status === "pending" ? t("over.pending") : status === "ranked" ? (serverRecord ? t("over.newServerRecord") : t("over.ranked")) : status === "queued" ? t("over.queued") : status === "flagged" ? t("over.flagged") : status === "notRanked" ? t("over.notRanked") : null;
+    status === "pending" ? t("over.pending") : status === "ranked" ? (serverRecord ? t("over.newServerRecord") : t("over.ranked")) : status === "queued" ? t("over.queued") : status === "waking" ? t("over.waking") : status === "flagged" ? t("over.flagged") : status === "notRanked" ? t("over.notRanked") : null;
   return (
     <Sheet title={result.reason === "caught" ? t("over.caught") : t("over.crashed")} testID="game-over-sheet">
       {isRecord ? (

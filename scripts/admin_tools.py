@@ -7,20 +7,34 @@
     python3 scripts/admin_tools.py resolve --report <report id>
     python3 scripts/admin_tools.py delete  --code K7F2PX --yes  # same cascade as in-app deletion
 
+3.0.0, through the server's admin API (needs ISR_API_URL and ADMIN_SECRET; caches are reset there):
+    python3 scripts/admin_tools.py contest-status
+    python3 scripts/admin_tools.py contest-cancel --until 2026-12-21T23:59:00+03:00 --yes
+    python3 scripts/admin_tools.py grant-backfill               # marks for packs given before 3.0.0
+
 Players are found by their friend code, which they can read in the app.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 
-from bson import ObjectId
-from pymongo import MongoClient
+try:  # only the database commands need pymongo; the 3.0.0 API commands run without it (Termux)
+    from bson import ObjectId
+    from pymongo import MongoClient
+except ImportError:  # pragma: no cover
+    ObjectId = MongoClient = None  # type: ignore[assignment]
 
 
 def db_handle():
+    if MongoClient is None:
+        print("Bu komut için pymongo gerekli: pip install pymongo", file=sys.stderr)
+        raise SystemExit(2)
     url = os.environ.get("MONGO_URL")
     if not url:
         print("MONGO_URL ortam değişkeni gerekli.", file=sys.stderr)
@@ -46,14 +60,60 @@ def delete_cascade(db, doc) -> None:
     db.players.delete_one({"_id": doc["_id"]})
 
 
+def api(method: str, path: str, body: dict | None = None) -> dict:
+    """Call /api/v2/admin on the live server. The secret is read from the environment only."""
+    base = (os.environ.get("ISR_API_URL") or "https://istanbulstreetrunner-api.onrender.com").rstrip("/")
+    secret = os.environ.get("ADMIN_SECRET")
+    if not secret:
+        print("ADMIN_SECRET ortam değişkeni gerekli.", file=sys.stderr)
+        raise SystemExit(2)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(base + "/api/v2/admin" + path, data=data, method=method, headers={"X-Admin-Secret": secret, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp:  # noqa: S310 - fixed https base
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        print(f"Sunucu hatası {e.code}: {e.read().decode('utf-8', 'replace')[:300]}", file=sys.stderr)
+        raise SystemExit(4) from None
+
+
+def print_contest(c: dict) -> None:
+    for k in ("status", "phase", "enabled", "tab_visible", "tab_visible_until", "cancelled_at", "notice_version", "goal", "players"):
+        print(f"{k}: {c.get(k)}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["stats", "reports", "rename", "unhide", "resolve", "delete"])
+    ap.add_argument("command", choices=["stats", "reports", "rename", "unhide", "resolve", "delete", "contest-status", "contest-cancel", "grant-backfill"])
+    ap.add_argument("--until", help="contest-cancel: sekmenin görüneceği son an (ISO 8601, saat dilimiyle)")
     ap.add_argument("--code")
     ap.add_argument("--nickname")
     ap.add_argument("--report")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
+    if a.command == "contest-status":
+        print_contest(api("GET", "/contest"))
+        return 0
+    if a.command == "contest-cancel":
+        until = None
+        if a.until:
+            try:
+                parsed = datetime.fromisoformat(a.until)
+            except ValueError:
+                print("--until ISO 8601 olmalı, ör. 2026-12-21T23:59:00+03:00", file=sys.stderr)
+                return 2
+            if parsed.tzinfo is None:
+                print("--until saat dilimi içermeli (+03:00 gibi).", file=sys.stderr)
+                return 2
+            until = parsed.isoformat()
+        if not a.yes:
+            print("Yarışma KALICI olarak iptal edilecek (kayıt silinmez). Onaylamak için --yes ekle.")
+            return 1
+        print_contest(api("POST", "/contest/cancel", {"confirm": "CANCEL_PERMANENTLY", "tab_visible_until": until, "notice_version": "3.0.0"}))
+        return 0
+    if a.command == "grant-backfill":
+        print(api("POST", "/grant-marks/backfill", {}))
+        return 0
     db = db_handle()
 
     if a.command == "stats":

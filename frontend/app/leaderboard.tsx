@@ -8,16 +8,16 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { knownAudience, useAudience } from "@/src/age";
 import { contestAllowed } from "@/src/age-logic";
-import { api, ApiError, type ContestRow, type PlayerOut, type PublicPlayer } from "@/src/api";
+import { api, ApiError, type PlayerOut, type PublicPlayer } from "@/src/api";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
-import { ContestCard } from "@/src/components/ContestCard";
-import { contestVisible } from "@/src/contest";
+import { ContestCancelledCard } from "@/src/components/ContestCard";
+import { contestCancelCardVisible } from "@/src/contest";
 import { fmt, shortDate, useT } from "@/src/i18n";
 import { useProfile } from "@/src/profile";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
-type Tab = "local" | "friends" | "global" | "contest";
+type Tab = "local" | "friends" | "global";
 
 interface Row {
   key: string;
@@ -53,20 +53,20 @@ export default function LeaderboardScreen() {
   const v2 = profile.account === "online";
   const legacy = profile.account === "legacy";
   const playerId = profile.playerId;
-  // The prize contest is for players aged 13 and over: children never see or load it.
+  // The prize contest was for players aged 13 and over: children never see or load it.
   const contestOk = contestAllowed(knownAudience(useAudience()));
 
-  // Launch contest: public endpoint, so it also works before the account exists.
+  // 3.0.0: the contest is cancelled for good. Above the world list a short cancellation card
+  // stays only while the server says so (server time); no ranking, no prize, and no fallback
+  // to an active contest card when the server cannot be reached.
   const contestQ = useQuery({
     queryKey: ["contest"],
-    queryFn: () => api.contest(50),
-    enabled: contestOk && (wantedTab === "global" || wantedTab === "contest"),
+    queryFn: () => api.contest(1),
+    enabled: contestOk && wantedTab === "global",
     staleTime: 60_000,
   });
-  // After the announced end the contest disappears (only the winner keeps the claim panel);
-  // a hidden contest tab falls back to the world list without touching state.
-  const showContest = contestOk && contestVisible(contestQ.data);
-  const tab: Tab = wantedTab === "contest" && !showContest ? "global" : wantedTab;
+  const showCancelCard = contestOk && contestCancelCardVisible(contestQ.data);
+  const tab: Tab = wantedTab;
 
   const friendsQ = useQuery({
     queryKey: ["friends", v2 ? "v2" : playerId],
@@ -156,24 +156,17 @@ export default function LeaderboardScreen() {
         }))
       : tab === "friends"
         ? (friendsQ.data ?? [])
-        : tab === "contest"
-          ? contestRows(contestQ.data, t("board.cleanRun"))
-          : (globalQ.data ?? []);
+        : (globalQ.data ?? []);
 
-  const query = tab === "friends" ? friendsQ : tab === "contest" ? contestQ : globalQ;
+  const query = tab === "friends" ? friendsQ : globalQ;
   const loading = tab !== "local" && query.isLoading;
-  // The contest list is public: no account needed, only the connection.
-  const error = tab !== "local" && (query.isError || (tab !== "contest" && !v2 && !legacy));
+  const error = tab !== "local" && (query.isError || (!v2 && !legacy));
   const tabs: { key: Tab; label: string }[] = [
     { key: "local", label: t("board.local") },
     { key: "friends", label: t("board.friends") },
     { key: "global", label: t("board.world") },
-    ...(showContest ? [{ key: "contest" as Tab, label: t("board.contest") }] : []),
   ];
-  const contestHeader =
-    showContest && (tab === "global" || tab === "contest") ? (
-      <ContestCard info={contestQ.data} loading={contestQ.isLoading} error={contestQ.isError} onBoard={tab === "global" ? () => setTab("contest") : undefined} />
-    ) : null;
+  const contestHeader = showCancelCard && tab === "global" ? <ContestCancelledCard /> : null;
 
   return (
     <View style={styles.root} testID="leaderboard-screen">
@@ -279,9 +272,9 @@ export default function LeaderboardScreen() {
             ListHeaderComponent={contestHeader}
             ListEmptyComponent={
               <View style={styles.center} testID="leaderboard-empty">
-                <Ionicons name={tab === "local" ? "flag-outline" : tab === "contest" ? "trophy-outline" : "people-outline"} size={40} color={colors.muted} />
+                <Ionicons name={tab === "local" ? "flag-outline" : "people-outline"} size={40} color={colors.muted} />
                 <Text style={styles.emptyText}>
-                  {tab === "local" ? t("board.emptyLocal") : tab === "friends" ? t("board.emptyFriends") : tab === "contest" ? t("board.emptyContest") : t("board.emptyWorld")}
+                  {tab === "local" ? t("board.emptyLocal") : tab === "friends" ? t("board.emptyFriends") : t("board.emptyWorld")}
                 </Text>
               </View>
             }
@@ -315,15 +308,6 @@ function fromPublic(p: PublicPlayer, friend: boolean): Row {
     ref: p.public_id,
     friend: friend && !p.is_me,
   };
-}
-
-/** Contest ranking rows: best run without a revive; the own row is appended when outside the top. */
-function contestRows(out: { top: ContestRow[]; me: ContestRow | null } | undefined, sub: string): Row[] {
-  if (!out) return [];
-  const row = (p: ContestRow): Row => ({ key: p.public_id || p.nickname, rank: p.rank ?? 0, name: p.nickname, score: p.score, sub, isMe: p.is_me, ref: p.public_id || undefined });
-  const rows = out.top.map(row);
-  if (out.me && out.me.rank && !out.top.some((p) => p.is_me)) rows.push({ ...row(out.me), key: "me", ownExtra: true });
-  return rows;
 }
 
 function fromLegacy(p: PlayerOut, friend: boolean): Row {

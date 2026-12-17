@@ -120,6 +120,13 @@ jobs:
           EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL || 'ca-app-pub-4558868217074430/6275899119' }}
           EXPO_PUBLIC_ADMOB_ANDROID_REWARDED: ${{ vars.EXPO_PUBLIC_ADMOB_ANDROID_REWARDED || 'ca-app-pub-4558868217074430/8456084754' }}
           EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY: ${{ vars.EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY }}
+          # 3.0.0: InMobi is the primary ad network, AdMob the fallback. Public ids (they ship in
+          # the app), kept as repository variables; when they are missing only AdMob is used.
+          EXPO_PUBLIC_INMOBI_ACCOUNT_ID: ${{ vars.EXPO_PUBLIC_INMOBI_ACCOUNT_ID }}
+          EXPO_PUBLIC_INMOBI_REWARDED: ${{ vars.EXPO_PUBLIC_INMOBI_REWARDED }}
+          EXPO_PUBLIC_INMOBI_INTERSTITIAL: ${{ vars.EXPO_PUBLIC_INMOBI_INTERSTITIAL }}
+          # "1": test builds also request InMobi ads (only with the placements in InMobi test mode).
+          EXPO_PUBLIC_INMOBI_IN_TEST: ${{ vars.EXPO_PUBLIC_INMOBI_IN_TEST }}
           EXPO_PUBLIC_ADS_TEST_MODE: ${{ vars.EXPO_PUBLIC_ADS_TEST_MODE }}
           PRODUCTION_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.production == true }}
           IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
@@ -138,6 +145,18 @@ jobs:
           printf 'EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL=%s\n' "$EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL" >> .env.production
           printf 'EXPO_PUBLIC_ADMOB_ANDROID_REWARDED=%s\n' "$EXPO_PUBLIC_ADMOB_ANDROID_REWARDED" >> .env.production
           printf 'EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY=%s\n' "$EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY" >> .env.production
+          inmobi=0
+          if [ -n "$EXPO_PUBLIC_INMOBI_ACCOUNT_ID" ] && [ -n "$EXPO_PUBLIC_INMOBI_REWARDED" ] && [ -n "$EXPO_PUBLIC_INMOBI_INTERSTITIAL" ]; then
+            case "$EXPO_PUBLIC_INMOBI_REWARDED$EXPO_PUBLIC_INMOBI_INTERSTITIAL" in *[!0-9]*) echo "::error::InMobi placement ids must be digits only."; exit 1;; esac
+            printf 'EXPO_PUBLIC_INMOBI_ACCOUNT_ID=%s\n' "$EXPO_PUBLIC_INMOBI_ACCOUNT_ID" >> .env.production
+            printf 'EXPO_PUBLIC_INMOBI_REWARDED=%s\n' "$EXPO_PUBLIC_INMOBI_REWARDED" >> .env.production
+            printf 'EXPO_PUBLIC_INMOBI_INTERSTITIAL=%s\n' "$EXPO_PUBLIC_INMOBI_INTERSTITIAL" >> .env.production
+            if [ "${EXPO_PUBLIC_INMOBI_IN_TEST:-}" = "1" ]; then printf 'EXPO_PUBLIC_INMOBI_IN_TEST=1\n' >> .env.production; fi
+            inmobi=1
+            echo "::notice::InMobi configured (primary), AdMob as fallback."
+          else
+            echo "::warning::InMobi repository variables are not set; this build uses AdMob only."
+          fi
 
           # Production (real ads) when: a v* tag is built, "Run workflow" was started with
           # production = true, or the repository variable EXPO_PUBLIC_ADS_TEST_MODE is "0".
@@ -156,6 +175,11 @@ jobs:
           fi
           echo "interstitial=$EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL" >> "$GITHUB_OUTPUT"
           echo "rewarded=$EXPO_PUBLIC_ADMOB_ANDROID_REWARDED" >> "$GITHUB_OUTPUT"
+          if [ "$production" = "1" ] && [ "$inmobi" != "1" ]; then
+            # 3.0.0 ships with InMobi as the primary network: a Play build without it is a mistake.
+            echo "::error::PRODUCTION build without InMobi: set EXPO_PUBLIC_INMOBI_ACCOUNT_ID, EXPO_PUBLIC_INMOBI_REWARDED and EXPO_PUBLIC_INMOBI_INTERSTITIAL (repository variables)."
+            exit 1
+          fi
           if [ "$production" = "1" ]; then
             echo "::notice::PRODUCTION build: real AdMob ad units, ads test mode OFF. Upload this AAB to Google Play."
             echo "flavor=production" >> "$GITHUB_OUTPUT"

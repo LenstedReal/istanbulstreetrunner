@@ -82,3 +82,9 @@ def test_level_from_save():
     assert level_from_save({"data": {"progress": {"unlocked": ["istiklal", "galata", "x"]}}}) == 1
     assert level_from_save({"data": {"progress": {"unlocked": ["istiklal", "galata", "eminonu", "bridge", "bosphorus"]}}}) == 4
     assert level_from_save({"data": "broken"}) == 0
+    ten = ["istiklal", "galata", "eminonu", "bridge", "bosphorus", "balat", "kadikoy", "uskudar", "sultanahmet", "rumelihisari"]
+    assert level_from_save({"data": {"progress": {"unlocked": ten}}}) == 9
+
+
+def test_new_districts_keep_level_four_mission_targets():
+    assert missions_for("p1", "2026-12-20", 9) == missions_for("p1", "2026-12-20", 4)

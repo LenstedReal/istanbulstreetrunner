@@ -9,7 +9,7 @@ export const SCENE = {
   sun: 0xfff1d6,
   ground: 0x8f8678,
   asphalt: 0x746f6a,
-  cobble: 0x857d74,
+  cobble: 0xb2a691,
   laneMark: 0xf1e9d6,
   rail: 0x9aa0a6,
   sidewalk: 0xd3c8b6,

@@ -48,7 +48,8 @@ test("every district has obstacles for each passage it uses and valid hints", ()
     const pools = poolsFor(id);
     assert.ok(pools.low.length + pools.block.length + pools.moving.length + pools.high.length === d.obstacles.length, id);
   }
-  assert.equal(nextDistrict("bosphorus"), null);
+  assert.equal(nextDistrict("bosphorus"), "balat");
+  assert.equal(nextDistrict("rumelihisari"), null);
   assert.equal(nextDistrict("istiklal"), "galata");
 });
 

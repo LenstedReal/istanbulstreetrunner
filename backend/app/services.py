@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -132,7 +133,18 @@ def me_out(doc: dict, *, rank: Optional[int] = None) -> MeOut:
         rank=rank,
         hidden=bool(doc.get("hidden")),
         created_at=aware(doc.get("created_at")),
+        notice_acks=[str(n) for n in (doc.get("notice_acks") or [])][:20],
     )
+
+
+# 3.0.0: notices an account can acknowledge once. Unknown ids are refused.
+NOTICE_IDS = frozenset({"contest_cancel_3.0.0"})
+
+
+async def ack_notice(db, doc: dict, notice_id: str) -> list[str]:
+    await db.players.update_one({"_id": doc["_id"]}, {"$addToSet": {"notice_acks": notice_id}})
+    fresh = await db.players.find_one({"_id": doc["_id"]}, {"notice_acks": 1}) or {}
+    return [str(n) for n in fresh.get("notice_acks") or []]
 
 
 NICKNAME_TAKEN = "Bu takma ad alınmış, başka bir ad seç"
@@ -322,7 +334,23 @@ async def rank_of(db, doc: dict) -> Optional[int]:
 # The launch promise: when the player count reaches the goal, the best clean run (no
 # revive) on the day the owner announces wins the prize. Settings live in one document so
 # the owner can set the goal, the official count and the end date without a deploy.
-CONTEST_DEFAULTS: dict[str, Any] = {"goal": 100_000, "enabled": True, "count_override": None, "ends_at": None, "winner": None}
+CONTEST_DEFAULTS: dict[str, Any] = {
+    "goal": 100_000,
+    "enabled": True,
+    "count_override": None,
+    "ends_at": None,
+    "winner": None,
+    # 3.0.0: permanent cancellation. "active" or "cancelled_permanently". Once cancelled
+    # no run moves the contest ranking, no winner is ever decided and the records stay.
+    "status": "active",
+    "cancelled_at": None,
+    # Server time (never the phone's) until which the contest tab is still shown so players
+    # can read the cancellation; after it the tab is gone for every app version.
+    "tab_visible_until": None,
+    # Bumped when the in-game cancellation notice text changes, so it is shown once more.
+    "notice_version": None,
+}
+CONTEST_CANCELLED = "cancelled_permanently"
 CONTEST_VISIBLE = {"clean_score": {"$gt": 0}, "deleted_at": None, "hidden": {"$ne": True}}
 CONTEST_COUNT_TTL = timedelta(seconds=60)
 CONTEST_ACCEPTS_TTL = timedelta(seconds=10)  # short: runs right after the end must not slip in
@@ -342,7 +370,7 @@ async def contest_accepts_runs(db, state=None) -> bool:
         return cached[1]
     cfg = await contest_config(db)
     ends_at = aware(cfg.get("ends_at"))
-    accepts = not (ends_at and now() >= ends_at)
+    accepts = not contest_cancelled(cfg) and not (ends_at and now() >= ends_at)
     if state is not None:
         state.contest_accepts = (now(), accepts)
     return accepts
@@ -352,6 +380,8 @@ async def decide_contest_winner(db, cfg: dict) -> Optional[dict]:
     """After the end: the first place of the clean-run board, decided exactly once
     (atomic insert into the settings document) together with a claim code that only
     the winner's own game is shown. Returns the stored winner record or None."""
+    if contest_cancelled(cfg):
+        return None  # cancelled for good: nobody is ever chosen, not even a stored record is shown
     if cfg.get("winner"):
         return cfg["winner"]
     ends_at = aware(cfg.get("ends_at"))
@@ -380,8 +410,48 @@ async def decide_contest_winner(db, cfg: dict) -> Optional[dict]:
     return (fresh or {}).get("winner") or record
 
 
+def contest_cancelled(cfg: dict) -> bool:
+    return cfg.get("status") == CONTEST_CANCELLED
+
+
+def contest_tab_visible(cfg: dict, at: Optional[datetime] = None) -> bool:
+    """Whether the apps still show the contest tab. Decided on the server clock only."""
+    if not cfg.get("enabled", True):
+        return False
+    if not contest_cancelled(cfg):
+        return True
+    until = aware(cfg.get("tab_visible_until"))
+    return bool(until) and (at or now()) < until
+
+
+async def cancel_contest(db, tab_visible_until: Optional[datetime], notice_version: str) -> dict:
+    """Cancel the contest permanently. Idempotent; deletes nothing. A cancelled contest
+    cannot be reactivated through this module (set_contest_config refuses `status`)."""
+    t = now()
+    await db.settings.update_one(
+        {"_id": "contest"},
+        {
+            "$set": {"status": CONTEST_CANCELLED, "tab_visible_until": tab_visible_until, "notice_version": notice_version, "updated_at": t},
+            "$setOnInsert": {"cancelled_at": t},
+        },
+        upsert=True,
+    )
+    # An older document without the field gets the date once, and keeps it afterwards.
+    await db.settings.update_one({"_id": "contest", "cancelled_at": None}, {"$set": {"cancelled_at": t}})
+    return await contest_config(db)
+
+
+# Fields the generic admin edit may change. Status and the cancellation fields go only through
+# cancel_contest / the explicit tab date, so a typo cannot re-open a cancelled contest.
+CONTEST_EDITABLE = {"goal", "enabled", "count_override", "ends_at", "winner", "tab_visible_until"}
+
+
 async def set_contest_config(db, changes: dict) -> dict:
-    allowed = {k: v for k, v in changes.items() if k in CONTEST_DEFAULTS}
+    allowed = {k: v for k, v in changes.items() if k in CONTEST_EDITABLE}
+    cfg = await contest_config(db)
+    if contest_cancelled(cfg):
+        # After the cancellation only the tab date and visibility may still change.
+        allowed = {k: v for k, v in allowed.items() if k in {"tab_visible_until", "enabled"}}
     if allowed:
         await db.settings.update_one({"_id": "contest"}, {"$set": {**allowed, "updated_at": now()}}, upsert=True)
     return await contest_config(db)
@@ -564,6 +634,11 @@ async def finish_run(db, doc: dict, run_id: str, payload: dict, state=None) -> d
     run = await db.runs.find_one({"run_id": run_id, "player_id": player_id})
     if not run:
         raise HTTPException(404, "Koşu bulunamadı")
+    if run.get("status") == "started":
+        early_elapsed = (now() - (aware(run["started_at"]) or now())).total_seconds()
+        if anticheat.too_early(int(payload.get("duration_ms") or 0), early_elapsed):
+            # 3.0.0: sent before the session covers the run; the phone retries, nothing is flagged.
+            raise HTTPException(425, "Koşu henüz doğrulanamıyor; birazdan tekrar gönderilecek")
     digest = payload_hash(payload)
     # Take the run atomically before any side effect, so a double submit cannot count twice.
     taken = await db.runs.find_one_and_update(
@@ -688,6 +763,26 @@ async def grant_once(db, player_id: str, kind: str, key: str) -> bool:
         return False
 
 
+def grant_mark(pepper: str | None, kind: str, order_root: str) -> str:
+    """Anonymous, irreversible mark of one store purchase for one kind of grant. Without a
+    pepper the mark is a namespaced SHA-256 (still no personal data, but weaker)."""
+    msg = f"isr-grant-v1|{kind}|{order_root}".encode("utf-8")
+    if pepper:
+        return hmac.new(pepper.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+    return hashlib.sha256(msg).hexdigest()
+
+
+async def claim_grant_mark(db, mark: str, kind: str) -> bool:
+    """True the first time a purchase claims this grant, False ever after. Kept on purpose when
+    an account is deleted (fraud prevention, disclosed in the privacy policy): it holds no
+    player id, nickname or order number, only the one-way mark and the date."""
+    try:
+        await db.grant_marks.insert_one({"_id": mark, "kind": kind, "at": now()})
+        return True
+    except DuplicateKeyError:
+        return False
+
+
 async def get_save(db, player_id: str) -> Optional[dict]:
     return await db.saves.find_one({"player_id": player_id})
 
@@ -720,5 +815,6 @@ async def delete_player(db, doc: dict) -> None:
     await db.saves.delete_many({"player_id": pid})
     await db.missions.delete_many({"player_id": pid})
     await db.ledger.delete_many({"player_id": pid})
+    # db.grant_marks is not touched: its marks carry no player id (see claim_grant_mark).
     await db.reports.delete_many({"$or": [{"target_id": pid}, {"reporter_id": pid}]})
     await db.players.delete_one({"_id": doc["_id"]})

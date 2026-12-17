@@ -8,7 +8,48 @@ type AnyMat = THREE.Material & {
   emissive?: THREE.Color;
   emissiveIntensity?: number;
   map?: THREE.Texture | null;
+  bumpMap?: THREE.Texture | null;
+  normalMap?: THREE.Texture | null;
+  shininess?: number;
+  specular?: THREE.Color;
 };
+
+/**
+ * 3.0.0: a material with `userData.worldUv = [metresU, metresV]` gets UVs from the baked
+ * positions (box projection on the dominant normal axis) instead of the mesh's own 0–1 UVs, so
+ * a texture keeps its real-world scale whatever the size of the box it lands on: every facade,
+ * pavement and road has the same texel density and the patterns line up across pieces.
+ */
+function worldUvOf(m: AnyMat): [number, number] | null {
+  const w = (m.userData as { worldUv?: unknown } | undefined)?.worldUv;
+  return Array.isArray(w) && w.length === 2 && w[0] > 0 && w[1] > 0 ? [w[0] as number, w[1] as number] : null;
+}
+
+function projectWorldUv(positions: Float32Array, normals: Float32Array, uvs: Float32Array, from: number, to: number, su: number, sv: number) {
+  for (let v = from; v < to; v++) {
+    const o = v * 3;
+    const nx = Math.abs(normals[o]);
+    const ny = Math.abs(normals[o + 1]);
+    const nz = Math.abs(normals[o + 2]);
+    const x = positions[o];
+    const y = positions[o + 1];
+    const z = positions[o + 2];
+    let u: number;
+    let w: number;
+    if (ny >= nx && ny >= nz) {
+      u = x / su;
+      w = -z / sv;
+    } else if (nx >= nz) {
+      u = (normals[o] > 0 ? -z : z) / su;
+      w = y / sv;
+    } else {
+      u = (normals[o + 2] > 0 ? x : -x) / su;
+      w = y / sv;
+    }
+    uvs[v * 2] = u;
+    uvs[v * 2 + 1] = w;
+  }
+}
 
 interface Entry {
   mesh: THREE.Mesh;
@@ -37,6 +78,11 @@ function materialKey(m: AnyMat): string {
     m.transparent ? `t${m.opacity}` : "o",
     m.emissive ? `${m.emissive.getHexString()}:${m.emissiveIntensity ?? 1}` : "-",
     m.map ? m.map.uuid : "-",
+    m.bumpMap ? m.bumpMap.uuid : "-",
+    m.normalMap ? m.normalMap.uuid : "-",
+    m.shininess !== undefined ? `s${m.shininess}:${m.specular?.getHexString() ?? ""}` : "-",
+    worldUvOf(m)?.join("x") ?? "-",
+    (m.userData as { vertexEmissive?: boolean } | undefined)?.vertexEmissive ? "ve" : "-",
     m.side,
     (m as THREE.MeshBasicMaterial).fog === false ? "nf" : "f",
     (m as THREE.MeshLambertMaterial).flatShading ? "flat" : "smooth",
@@ -101,7 +147,7 @@ export function bakeGroup(
     const positions = new Float32Array(n * 3);
     const normals = new Float32Array(n * 3);
     const colors = new Float32Array(n * 3);
-    const uvs = b.hasUv || b.template.map ? new Float32Array(n * 2) : null;
+    const uvs = b.hasUv || b.template.map || worldUvOf(b.template) ? new Float32Array(n * 2) : null;
     let v = 0;
     for (const { mesh, matrix } of b.entries) {
       const geo = mesh.geometry as THREE.BufferGeometry;
@@ -145,6 +191,8 @@ export function bakeGroup(
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    const wuv = worldUvOf(b.template);
+    if (wuv && uvs) projectWorldUv(positions, normals, uvs, 0, n, wuv[0], wuv[1]);
     if (uvs) geometry.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
     setBounds(geometry, positions);
     const cachedMaterial = materialCache.get(b.key);
@@ -152,6 +200,7 @@ export function bakeGroup(
     if (!cachedMaterial) {
       (material as AnyMat).color?.set(0xffffff);
       (material as THREE.MeshLambertMaterial).vertexColors = true;
+      if ((b.template.userData as { vertexEmissive?: boolean } | undefined)?.vertexEmissive) useVertexEmissive(material);
       materialCache.set(b.key, material);
     }
     parts.push({ geometry, material });
@@ -288,4 +337,16 @@ export function cloneShared(src: THREE.Group): THREE.Group {
     g.add(c);
   }
   return g;
+}
+
+/** Glow in the baked vertex colour: lamps, lights and screens of one model share a single material. */
+export function useVertexEmissive(material: THREE.Material) {
+  material.userData.vertexEmissive = true;
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "vec3 totalEmissiveRadiance = emissive;",
+      "vec3 totalEmissiveRadiance = emissive * vColor.rgb;",
+    );
+  };
+  material.customProgramCacheKey = () => "vertexEmissive";
 }

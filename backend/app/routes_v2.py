@@ -139,6 +139,15 @@ async def delete_me(request: Request):
     return {"ok": True}
 
 
+@router.post("/me/notices/{notice_id}/ack")
+async def ack_notice(notice_id: str, request: Request):
+    """'Okudum, anladım': the account will not be shown this notice again on any device."""
+    doc = await require_player(request)
+    if notice_id not in services.NOTICE_IDS:
+        raise HTTPException(404, "Bilinmeyen bildirim")
+    return {"notice_acks": await services.ack_notice(get_db(request), doc, notice_id)}
+
+
 @router.post("/me/transfer-code", response_model=TransferCodeOut)
 async def transfer_code(request: Request):
     doc = await require_player(request)
@@ -307,6 +316,25 @@ async def contest(request: Request, count: int = Query(50, alias="limit")):
     Public (no token needed); with a token the caller's own row is included."""
     db = get_db(request)
     cfg = await services.contest_config(db)
+    if services.contest_cancelled(cfg):
+        # 3.0.0: cancelled for good. No ranking, no winner, nothing that reads as a running
+        # contest. Apps before 3.0.0 only know before/live/ended, so they get "before" and,
+        # through `enabled`, lose the tab when the server-side date passes.
+        visible = services.contest_tab_visible(cfg)
+        frozen = cfg.get("count_override")
+        return ContestOut(
+            enabled=visible,
+            goal=int(cfg["goal"]),
+            # The same number older apps showed until now (no sudden 0 on their card).
+            count=int(frozen) if frozen is not None else await services.player_count(db, request.app.state),
+            unit="installs" if frozen is not None else "players",
+            phase="before",
+            top=[],
+            status=services.CONTEST_CANCELLED,
+            cancelled_at=services.aware(cfg.get("cancelled_at")),
+            tab_visible=visible,
+            notice_version=cfg.get("notice_version"),
+        )
     override = cfg.get("count_override")
     total = int(override) if override is not None else await services.player_count(db, request.app.state)
     me_doc = await optional_player(request)
@@ -367,17 +395,33 @@ async def online(request: Request):
 # ----------------------------------------------------------------- rewards & saves
 @router.post("/me/grants/welcome", response_model=GrantOut)
 async def welcome(body: WelcomeIn, request: Request):
+    """The 50-key welcome pack: once per account AND once per Google Play subscription
+    purchase, so deleting the account and starting again does not give it twice."""
     doc = await require_player(request)
     pid = str(doc["_id"])
-    secret = request.app.state.settings.revenuecat_secret
-    if secret:
+    settings = request.app.state.settings
+    db = get_db(request)
+    order = None
+    if settings.revenuecat_secret and not settings.grant_pepper:
+        # The marks must be made with the final key from the first one on: without GRANT_PEPPER
+        # nothing is given (the app keeps the pack pending) instead of marks that a key set
+        # later would no longer recognise.
+        raise HTTPException(503, "Abonelik şu an doğrulanamadı, biraz sonra tekrar dene")
+    if settings.revenuecat_secret:
         try:
-            active = await revenuecat.has_premium(secret, pid)
+            active, order = await revenuecat.premium_with_order(settings.revenuecat_secret, pid)
         except revenuecat.RevenueCatUnavailable:
             raise HTTPException(503, "Abonelik şu an doğrulanamadı, biraz sonra tekrar dene") from None
         if not active:
             raise HTTPException(403, "Aktif abonelik bulunamadı")
-    if not await services.grant_once(get_db(request), pid, "welcome", "subscription"):
+    elif not settings.welcome_unverified:
+        # Never a free pack because the server is misconfigured; 503 keeps it pending in the app.
+        raise HTTPException(503, "Abonelik şu an doğrulanamadı, biraz sonra tekrar dene")
+    if not await services.grant_once(db, pid, "welcome", "subscription"):
+        return GrantOut(granted=False, keys=0, already=True)
+    if order and not await services.claim_grant_mark(db, services.grant_mark(settings.grant_pepper, "welcome", order), "welcome"):
+        # The same subscription already got the pack on an account that was deleted since.
+        await services.audit(db, "welcome_repeat_blocked", player=security.anonymize(pid))
         return GrantOut(granted=False, keys=0, already=True)
     give = not body.local_granted
     return GrantOut(granted=give, keys=WELCOME_KEYS if give else 0, already=False)

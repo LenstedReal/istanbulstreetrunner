@@ -40,6 +40,9 @@ INDEXES: list[tuple[str, object, dict]] = [
     ("missions", [("player_id", 1), ("day", 1)], {"unique": True}),
     ("missions", "expire_at", {"expireAfterSeconds": 0}),
     ("audit", "at", {"expireAfterSeconds": 90 * 86400}),
+    # 3.0.0: anonymous "welcome pack already given for this purchase" marks; kept after account
+    # deletion (fraud prevention, disclosed in the privacy policy) and removed after 3 years.
+    ("grant_marks", "at", {"expireAfterSeconds": 3 * 365 * 86400}),
 ]
 
 

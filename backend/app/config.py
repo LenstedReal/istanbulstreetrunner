@@ -28,6 +28,13 @@ class Settings:
     # "Nick=FRIENDCODE,Other=CODE2": a nickname (and every name starting with it) only that
     # friend code may use. Empty = no reserved names besides the built-in ones.
     reserved_nicknames: tuple[tuple[str, str], ...] = ()
+    # 3.0.0: key of the HMAC that turns a Google Play order number into the anonymous
+    # "welcome pack already given" mark kept after account deletion. Set once in Render and
+    # never change it (a new key forgets every earlier mark).
+    grant_pepper: str | None = None
+    # Only for tests and local development: give the welcome pack without the RevenueCat
+    # check. In production (unset) a missing REVENUECAT_SECRET_KEY means no pack, never a free one.
+    welcome_unverified: bool = False
 
 
 def _reserved(raw: str) -> tuple[tuple[str, str], ...]:
@@ -52,4 +59,6 @@ def load_settings() -> Settings:
         revenuecat_secret=(os.environ.get("REVENUECAT_SECRET_KEY") or "").strip() or None,
         admin_secret=(os.environ.get("ADMIN_SECRET") or "").strip() or None,
         reserved_nicknames=_reserved(os.environ.get("RESERVED_NICKNAMES") or ""),
+        grant_pepper=(os.environ.get("GRANT_PEPPER") or "").strip() or None,
+        welcome_unverified=_flag("WELCOME_UNVERIFIED", False),
     )

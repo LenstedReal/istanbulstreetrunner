@@ -22,7 +22,7 @@ export interface CoinPlan {
 }
 
 export interface RowPlan {
-  family: "low" | "block" | "moving" | "high";
+  family: "low" | "block" | "moving" | "high" | "mixed";
   obstacles: Placement[];
   coins: CoinPlan[];
   /** A passable lane (empty, or a full row of jumps), where power-ups and keys go. */
@@ -57,15 +57,18 @@ export function poolsFor(id: DistrictId): Pools {
 export function planRow(rng: Rng, district: DistrictId, distance: number): RowPlan {
   const pools = poolsFor(district);
   const lanes = rng.shuffle<Lane>([-1, 0, 1]);
-  const late = distance > 350;
-  const hard = distance > 900;
+  // 3.0.0: harder sooner (about a third): multi-obstacle rows from 260 m, the hardest from 650 m.
+  const late = distance > 260;
+  const hard = distance > 650;
   const roll = rng.next();
   const obstacles: Placement[] = [];
   const coins: CoinPlan[] = [];
   const add = (kind: ObstacleKind, lane: Lane, dz = 0) => obstacles.push({ kind, lane, dz });
 
   let family: RowPlan["family"] =
-    roll < 0.3 ? "low" : roll < 0.52 ? "block" : roll < 0.76 ? "moving" : "high";
+    late && roll < 0.14 && pools.low.length && pools.high.length
+      ? "mixed"
+      : roll < 0.36 ? "low" : roll < 0.56 ? "block" : roll < 0.78 ? "moving" : "high";
   if (family === "moving" && pools.moving.length === 0) family = "block";
   if (family === "high" && pools.high.length === 0) family = "low";
   if (family === "block" && pools.block.length === 0) family = pools.moving.length ? "moving" : "low";
@@ -81,7 +84,7 @@ export function planRow(rng: Rng, district: DistrictId, distance: number): RowPl
     freeLane = lanes[Math.min(count, 2)];
   } else if (family === "block") {
     // Change lane. Never all three.
-    const count = rng.chance(0.6) ? 1 : 2;
+    const count = rng.chance(late ? 0.45 : 0.6) ? 1 : 2;
     for (let i = 0; i < count; i++) add(rng.pick(pools.block), lanes[i]);
     if (late && count === 1 && pools.low.length && rng.chance(0.5)) {
       add(rng.pick(pools.low), lanes[1]);
@@ -93,11 +96,21 @@ export function planRow(rng: Rng, district: DistrictId, distance: number): RowPl
     }
   } else if (family === "moving") {
     // Trams and buses come toward the runner and block whole lanes.
-    const count = hard && rng.chance(0.5) ? 2 : 1;
+    const count = hard && rng.chance(0.6) ? 2 : 1;
     for (let i = 0; i < count; i++) add(rng.pick(pools.moving), lanes[i], -3);
-    if (count === 1 && late && pools.high.length && rng.chance(0.4)) add(rng.pick(pools.high), lanes[1]);
+    if (count === 1 && late && pools.high.length && rng.chance(0.5)) add(rng.pick(pools.high), lanes[1]);
     coins.push({ lane: lanes[count], shape: "line" });
     freeLane = lanes[count];
+  } else if (family === "mixed") {
+    // Jump in one lane, roll in another; later the third lane holds a block, so the right
+    // move has to be read in time. Every row still has a lane passed without changing.
+    add(rng.pick(pools.low), lanes[0]);
+    add(rng.pick(pools.high), lanes[1]);
+    const blockThird = hard && pools.block.length > 0 && rng.chance(0.5);
+    if (blockThird) add(rng.pick(pools.block), lanes[2]);
+    coins.push({ lane: lanes[0], shape: "arc" });
+    freeLane = blockThird ? lanes[0] : lanes[2];
+    if (!blockThird) coins.push({ lane: lanes[2], shape: "line" });
   } else {
     // Roll under.
     const count = late ? rng.int(1, 2) : 1;
@@ -125,8 +138,11 @@ export function isFair(plan: RowPlan): boolean {
   return ([-1, 0, 1] as Lane[]).some(passable) && passable(plan.freeLane);
 }
 
+/** Highest district level (10 districts: 0..9). */
+export const MAX_LEVEL = 9;
+
 /** Start speed and difficulty offset for a district level (0 = first). */
 export function levelTuning(level: number): { startSpeed: number; distanceOffset: number } {
-  const l = Math.max(0, Math.min(4, Math.floor(level)));
-  return { startSpeed: START_SPEED + l, distanceOffset: l * 250 };
+  const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
+  return { startSpeed: START_SPEED + Math.round(l * 0.9 * 10) / 10, distanceOffset: Math.min(1100, l * 200) };
 }

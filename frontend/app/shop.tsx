@@ -12,7 +12,7 @@ import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 import { CATALOG, type Item, type ItemKind } from "@/src/wardrobe";
 
-const SECTIONS: ItemKind[] = ["runner", "cap", "jacket", "shoes"];
+const SECTIONS: ItemKind[] = ["runner", "cap", "jacket", "shoes", "bag"];
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 
 /** Wardrobe shop: runners and clothes bought with coins collected in runs. */
@@ -59,9 +59,15 @@ export default function ShopScreen() {
                       onPress={() => onItem(it)}
                       style={[styles.item, equipped && { borderColor: colors.info }]}
                     >
+                      {it.isNew && !owned ? (
+                        <View style={styles.newBadge} testID={`shop-new-${it.id}`}>
+                          <Text style={styles.newText}>{upper(t("shop.new"))}</Text>
+                        </View>
+                      ) : null}
                       <View style={[styles.preview, { backgroundColor: hex(color) }]}>
                         <View style={[styles.previewDot, { backgroundColor: hex(color2) }]} />
                         {it.kind === "runner" ? <Ionicons name="person" size={26} color="#FFFFFF" style={styles.previewIcon} /> : null}
+                        {it.kind === "bag" ? <Ionicons name="bag-handle" size={24} color="#FFFFFF" style={styles.previewIcon} /> : null}
                       </View>
                       <Text style={styles.itemName} numberOfLines={2}>
                         {it.label}
@@ -98,4 +104,6 @@ const useStyles = makeStyles((colors) => ({
   itemName: { fontFamily: fonts.textBold, fontSize: 12, color: colors.onSurfaceSecondary, textAlign: "center", minHeight: 32 },
   tag: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: spacing.sm, height: 26, borderRadius: radius.pill },
   tagText: { fontFamily: fonts.textHeavy, fontSize: 12 },
+  newBadge: { position: "absolute", top: -8, right: -6, zIndex: 2, paddingHorizontal: 7, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.brandPrimary, borderWidth: 1.5, borderColor: colors.surface },
+  newText: { fontFamily: fonts.textHeavy, fontSize: 10, letterSpacing: 0.8, color: colors.onBrandPrimary },
 }));

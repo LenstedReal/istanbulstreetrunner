@@ -24,6 +24,10 @@ FORBIDDEN = {
     "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
     "android.permission.USE_BIOMETRIC",
     "android.permission.USE_FINGERPRINT",
+    # 3.0.0: an ad SDK must never add location access (Play Families policy, mixed audience 3+)
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+    "android.permission.ACCESS_BACKGROUND_LOCATION",
 }
 FORBIDDEN_COMPONENTS = {"expo.modules.audio.service.AudioControlsService"}
 

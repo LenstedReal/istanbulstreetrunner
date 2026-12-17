@@ -84,6 +84,8 @@ class MeOut(BaseModel):
     rank: Optional[int] = None
     hidden: bool = False
     created_at: Optional[datetime] = None
+    # 3.0.0: one-time notices this account has acknowledged ("Okudum, anladım").
+    notice_acks: list[str] = Field(default_factory=list)
 
 
 class AuthOut(BaseModel):
@@ -250,3 +252,8 @@ class ContestOut(BaseModel):
     top: list[ContestRow]
     me: Optional[ContestRow] = None
     winner: Optional[ContestWinner] = None
+    # 3.0.0: "active" | "cancelled_permanently". Older apps ignore these fields.
+    status: str = "active"
+    cancelled_at: Optional[datetime] = None
+    tab_visible: bool = True
+    notice_version: Optional[str] = None

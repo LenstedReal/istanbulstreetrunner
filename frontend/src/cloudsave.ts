@@ -71,8 +71,17 @@ export function runCoinsAfterSignIn(local: number, server: number): number {
 
 // ----------------------------------------------------------------- run queue
 export interface PendingRun {
-  runId: string;
+  /** Local id of the finished run (the server run id, or "local-<time>" before it has one). */
+  key?: string;
+  /**
+   * Server run session. null: the run was played before the server woke up; a session is
+   * requested later and the run is sent once the server clock covers the run's duration.
+   */
+  runId: string | null;
+  /** When the session was received (or, without one, when the run ended). */
   at: number;
+  /** Not sent before this time, so the server never sees a run longer than its session. */
+  notBefore?: number;
   body: {
     score: number;
     coins: number;
@@ -87,18 +96,64 @@ export interface PendingRun {
 export const PENDING_MAX = 5;
 /** Server run sessions expire after 3 hours. */
 export const PENDING_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+/** A run that never had a session is kept a day (it gets a fresh session when the server answers). */
+export const LOCAL_RUN_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/**
+ * The server accepts a run when its duration is at most the session's age plus 5 s.
+ * The client measures the session's age from when the answer arrived (later than the
+ * server's start), so sending at duration - 3 s keeps at least 2 s in hand.
+ */
+export const SUBMIT_MARGIN_MS = 3000;
+
+export function pendingKey(p: Pick<PendingRun, "key" | "runId" | "at">): string {
+  return p.key ?? p.runId ?? `local-${p.at}`;
+}
+
+/** Earliest time a run of `durationMs` may be sent on a session received at `sessionAt`. */
+export function earliestSubmit(sessionAt: number, durationMs: number): number {
+  return sessionAt + Math.max(0, (Number.isFinite(durationMs) ? durationMs : 0) - SUBMIT_MARGIN_MS);
+}
 
 export function parsePending(raw: string | null | undefined, now: number): PendingRun[] {
   if (!raw) return [];
   try {
     const list = JSON.parse(raw) as PendingRun[];
     if (!Array.isArray(list)) return [];
-    return list.filter((p) => p && typeof p.runId === "string" && typeof p.at === "number" && now - p.at < PENDING_MAX_AGE_MS && p.body).slice(-PENDING_MAX);
+    return list
+      .filter((p) => {
+        if (!p || typeof p.at !== "number" || !p.body || typeof p.body.duration_ms !== "number") return false;
+        if (typeof p.runId === "string") return now - p.at < PENDING_MAX_AGE_MS;
+        return p.runId === null && now - p.at < LOCAL_RUN_MAX_AGE_MS;
+      })
+      .map((p) => ({ ...p, key: pendingKey(p) }))
+      .slice(-PENDING_MAX);
   } catch {
     return [];
   }
 }
 
 export function enqueue(list: PendingRun[], run: PendingRun): PendingRun[] {
-  return [...list.filter((p) => p.runId !== run.runId), run].slice(-PENDING_MAX);
+  const key = pendingKey(run);
+  return [...list.filter((p) => pendingKey(p) !== key), { ...run, key }].slice(-PENDING_MAX);
+}
+
+/** The run gets a server session received at `at`; it is due once the session covers its duration. */
+export function withSession(p: PendingRun, runId: string, at: number): PendingRun {
+  return { ...p, key: pendingKey(p), runId, at, notBefore: earliestSubmit(at, p.body.duration_ms) };
+}
+
+/** Runs that can be sent now. */
+export function duePending(list: PendingRun[], now: number): PendingRun[] {
+  return list.filter((p) => p.runId !== null && (p.notBefore ?? 0) <= now);
+}
+
+/** Milliseconds until the next run with a session becomes due (null: none waiting). */
+export function nextDueIn(list: PendingRun[], now: number): number | null {
+  let best: number | null = null;
+  for (const p of list) {
+    if (p.runId === null) continue;
+    const wait = Math.max(0, (p.notBefore ?? 0) - now);
+    if (best === null || wait < best) best = wait;
+  }
+  return best;
 }

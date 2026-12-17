@@ -13,7 +13,8 @@ import { nicknameEditable } from "@/src/age-logic";
 import { ApiError } from "@/src/api";
 import { audio, MUSIC_TRACKS } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
-import { effectiveQuality, QUALITY_ORDER, type QualityPref } from "@/src/game/quality/profiles";
+import { maxRefreshRate } from "@/src/display";
+import { AA_CHOICES, effectiveQuality, FPS_CHOICES, QUALITY_ORDER, type AaPref, type QualityPref } from "@/src/game/quality/profiles";
 import { dateTime, upper, useLang, useT } from "@/src/i18n";
 import { premiumStatus, type PremiumStatus } from "@/src/premium";
 import { APP_VERSION, useProfile } from "@/src/profile";
@@ -49,6 +50,17 @@ export default function SettingsScreen() {
   const close = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
   const [adBusy, setAdBusy] = useState(false);
+  // 3.0.0: fastest refresh rate of this screen (0 = unknown), for the 90 FPS hint.
+  const [screenHz, setScreenHz] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    void maxRefreshRate().then((hz) => {
+      if (alive) setScreenHz(Math.round(hz));
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [trackMsg, setTrackMsg] = useState<string | null>(null);
   const changingTrackRef = useRef(false);
   const [saving, setSaving] = useState(false);
@@ -279,6 +291,7 @@ export default function SettingsScreen() {
   const recoveryNoted = profile.playerId !== null && profile.recoveryNag.noted === profile.playerId;
   const g = profile.graphics;
   const qualityName = (q: QualityPref) => (q === "auto" ? t("settings.qualityAuto") : t(`settings.quality.${q}`));
+  const aaName = (a: AaPref) => (a === "auto" ? t("settings.qualityAuto") : a === 0 ? t("settings.aaOff") : `${a}x MSAA`);
   const priceReady = typeof price === "string";
   const monthlyTitle = priceReady ? t("sub.monthly", { price }) : price === undefined ? t("sub.monthly", { price: t("sub.priceLoading") }) : t("sub.monthlyPlain");
   const subscribeLabel = priceReady ? t("sub.subscribe", { price }) : t("sub.subscribePlain");
@@ -459,9 +472,23 @@ export default function SettingsScreen() {
           <View style={styles.divider} />
           <Text style={styles.rowTitle}>{t("settings.fps")}</Text>
           <View style={styles.chips}>
-            <Chip testID="settings-fps-30" label={t("settings.fps30")} active={g.fps === 30} onPress={() => profile.setGraphics({ fps: 30 })} />
-            <Chip testID="settings-fps-60" label={t("settings.fps60")} active={g.fps === 60} onPress={() => profile.setGraphics({ fps: 60 })} />
+            {FPS_CHOICES.map((f) => (
+              <Chip key={f} testID={`settings-fps-${f}`} label={t(`settings.fps${f}`)} active={g.fps === f} onPress={() => profile.setGraphics({ fps: f })} />
+            ))}
           </View>
+          {g.fps === 90 ? (
+            <Text style={[styles.help, screenHz > 0 && screenHz < 85 ? { color: colors.warning } : null]} testID="settings-fps90-help">
+              {screenHz > 0 && screenHz < 85 ? t("settings.fps90Unsupported", { hz: screenHz }) : t("settings.fps90Help")}
+            </Text>
+          ) : null}
+          <View style={styles.divider} />
+          <Text style={styles.rowTitle}>{t("settings.aa")}</Text>
+          <View style={styles.chips}>
+            {AA_CHOICES.map((a) => (
+              <Chip key={String(a)} testID={`settings-aa-${a}`} label={aaName(a)} active={g.aa === a} onPress={() => profile.setGraphics({ aa: a })} />
+            ))}
+          </View>
+          <Text style={styles.help}>{g.msaaUnsafe ? t("settings.aaUnsafe") : t("settings.aaHelp")}</Text>
           <View style={styles.divider} />
           <SwitchRow testID="settings-shadows-switch" title={t("settings.shadows")} help={t("settings.shadowsHelp")} value={g.shadows} onChange={(v) => profile.setGraphics({ shadows: v })} />
           <Text style={styles.help}>{t("settings.graphicsNote")}</Text>

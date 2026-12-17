@@ -36,6 +36,8 @@ export interface MeOut {
   runs: number;
   rank: number | null;
   hidden: boolean;
+  /** 3.0.0: notices this account acknowledged ("Okudum, anladım"); missing on older servers. */
+  notice_acks?: string[];
 }
 
 export interface PublicPlayer {
@@ -94,6 +96,12 @@ export interface ContestOut {
   top: ContestRow[];
   me: ContestRow | null;
   winner?: ContestWinner | null;
+  /** 3.0.0: "cancelled_permanently" once the contest is cancelled; missing on older servers. */
+  status?: "active" | "cancelled_permanently";
+  cancelled_at?: string | null;
+  /** Server-side decision (server clock) whether the cancellation card still shows. */
+  tab_visible?: boolean;
+  notice_version?: string | null;
 }
 
 export interface RunStartOut {
@@ -296,6 +304,7 @@ export const api = {
   leaderboardV2: (limit = 50) => request<LeaderboardOut>(`/v2/leaderboard?limit=${limit}`),
   // Public: works without an account too; with a token the own row comes back.
   contest: (limit = 50) => request<ContestOut>(`/v2/contest?limit=${limit}`),
+  ackNotice: (id: string) => request<{ notice_acks: string[] }>(`/v2/me/notices/${encodeURIComponent(id)}/ack`, { method: "POST" }),
   heartbeat: () => request<{ online: number }>("/v2/me/heartbeat", { method: "POST" }, { timeoutMs: 10_000 }),
   leave: () => request<{ ok: boolean }>("/v2/me/heartbeat", { method: "DELETE" }, { timeoutMs: 8_000 }),
   online: () => request<{ online: number }>("/v2/online", {}, { auth: false }),

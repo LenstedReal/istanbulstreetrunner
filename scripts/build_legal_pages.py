@@ -121,7 +121,7 @@ def page(key: str, data: dict) -> str:
 def index(data: dict) -> str:
     links = [(PAGES[k], f'{data[k]["tr"]["title"]} / {data[k]["en"]["title"]}') for k in PAGES]
     # The contest rules page is written by hand (istanbulstreetrunner/yarisma.html in the site repo); keep it listed after the terms.
-    links.insert(2, (CONTEST_PAGE, "Yarışma Kuralları / Contest Rules"))
+    links.insert(2, (CONTEST_PAGE, "Yarışma (iptal edildi) / Contest (cancelled)"))
     items = "\n".join(f'<li><a href="{href}">{html.escape(title)}</a></li>' for href, title in links)
     return f"""<!doctype html>
 <html lang="tr">
@@ -152,8 +152,13 @@ def main() -> None:
     OUT.mkdir(exist_ok=True)
     for key, name in PAGES.items():
         (OUT / name).write_text(page(key, data), encoding="utf-8")
-    (OUT / "index.html").write_text(index(data), encoding="utf-8")
-    print(f"wrote {len(PAGES) + 1} pages to {OUT}")
+    # The game's own page (index.html, with the Google Play badge) is written by hand in the site
+    # repository; it is generated only when it does not exist yet, never overwritten.
+    written = len(PAGES)
+    if not (OUT / "index.html").exists():
+        (OUT / "index.html").write_text(index(data), encoding="utf-8")
+        written += 1
+    print(f"wrote {written} pages to {OUT}")
 
 
 if __name__ == "__main__":

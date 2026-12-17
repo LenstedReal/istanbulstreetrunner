@@ -7,14 +7,19 @@ import { api, ApiError, hasBackend, onWakingChange, setAuthToken, type AuthOut, 
 import { audio, DEFAULT_TRACK, knownTrack } from "@/src/audio";
 import {
   coinBalance,
+  duePending,
+  earliestSubmit,
   enqueue,
   mergeSave,
+  nextDueIn,
   parsePending,
+  pendingKey,
   parseSaveData,
   runCoinsAfterSignIn,
   toSaveData,
   type PendingRun,
   type SaveData,
+  withSession,
 } from "@/src/cloudsave";
 import { isDistrict, type DistrictId } from "@/src/game/districts";
 import { DEFAULT_GRAPHICS, parseGraphics, type GraphicsPrefs } from "@/src/game/quality/profiles";
@@ -54,7 +59,11 @@ export interface LocalScore {
  */
 export type AccountState = "loading" | "online" | "legacy" | "offline" | "conflict" | "none";
 
-export type RunStatus = "idle" | "pending" | "ranked" | "queued" | "notRanked" | "flagged";
+/**
+ * waking: the run is saved on the phone and goes to the leaderboard by itself as soon as the
+ * server has woken up and the run can be checked (3.0.0). queued: no connection yet.
+ */
+export type RunStatus = "idle" | "pending" | "ranked" | "queued" | "waking" | "notRanked" | "flagged";
 
 export interface RunSession {
   runId: string;
@@ -105,8 +114,11 @@ interface ProfileState {
   missions: MissionsOut | null;
   progress: Progress;
   wardrobe: Wardrobe;
-  lastRun: { status: RunStatus; newRecord: boolean };
+  /** key: the finished run this status belongs to (a queued run updates it when it is sent). */
+  lastRun: { status: RunStatus; newRecord: boolean; key?: string };
   waking: boolean;
+  /** A server run session is ready, so a run started now goes straight to the leaderboard. */
+  runSessionReady: boolean;
   rate: RateState;
   /** The account's permanent recovery code, when this phone knows it (2.0.3). */
   recoveryCode: string | null;
@@ -137,6 +149,10 @@ interface ProfileApi extends ProfileState {
   registerSongChange: () => Promise<void>;
   setAdFree: (v: boolean, until?: number | null) => Promise<void>;
   takeRunSession: () => RunSession | null;
+  /** Waits up to `ms` for a run session that is being fetched (true: one is ready). */
+  waitRunSession: (ms: number) => Promise<boolean>;
+  /** For a run that started without a session: connects and fetches one (null: still no server). */
+  lateRunSession: () => Promise<RunSession | null>;
   setGraphics: (patch: Partial<GraphicsPrefs>) => Promise<void>;
   setLanguage: (lang: Lang | "auto") => Promise<void>;
   setOnlineVisible: (v: boolean) => Promise<void>;
@@ -218,7 +234,9 @@ export const reviveCost = (revivesUsed: number) => Math.pow(2, revivesUsed);
 const SESSION_MAX_AGE_MS = 2.5 * 60 * 60 * 1000;
 /** Offline grace for an expired subscription before the phone can re-check it. */
 const AD_FREE_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
-export const APP_VERSION = Constants.expoConfig?.version ?? "2.1.1";
+export const APP_VERSION = Constants.expoConfig?.version ?? "3.0.0";
+/** While the server is unreachable, connecting is tried again this often (the free plan wakes in about a minute). */
+const OFFLINE_RETRY_MS = 30_000;
 
 const randomNickname = () => `Koşucu${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -258,6 +276,7 @@ const INITIAL: ProfileState = {
   wardrobe: DEFAULT_WARDROBE,
   lastRun: { status: "idle", newRecord: false },
   waking: false,
+  runSessionReady: false,
   rate: DEFAULT_RATE,
   recoveryCode: null,
   recoveryExists: false,
@@ -272,10 +291,15 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const stateRef = useRef(state);
   const connecting = useRef<Promise<string | null> | null>(null);
   const session = useRef<RunSession | null>(null);
-  const prefetching = useRef(false);
+  const prefetching = useRef<Promise<void> | null>(null);
+  const flushing = useRef<Promise<void> | null>(null);
+  const flushAgain = useRef(false);
+  const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onRunAccepted = useRef<() => void>(() => undefined);
   const saveRev = useRef(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const deletedThisSession = useRef(false);
+  const ensureOnlineRef = useRef<() => Promise<string | null>>(async () => null);
 
   /** setState + keep the ref current, so async code right after sees the new values. */
   const patch = useCallback((p: Partial<ProfileState>) => {
@@ -424,41 +448,126 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   }, [pushSave]);
 
   // ------------------------------------------------------------- run sessions
-  const prefetchRun = useCallback(async () => {
-    if (prefetching.current || stateRef.current.account !== "online") return;
+  const prefetchRun = useCallback((): Promise<void> => {
+    if (prefetching.current) return prefetching.current;
+    if (stateRef.current.account !== "online") return Promise.resolve();
     const cur = session.current;
-    if (cur && Date.now() - cur.at < SESSION_MAX_AGE_MS) return;
-    prefetching.current = true;
-    try {
-      const out = await api.startRun(APP_VERSION, stateRef.current.progress.current);
-      session.current = { runId: out.run_id, seed: out.seed >>> 0, at: Date.now() };
-    } catch {
-      session.current = null;
-    } finally {
-      prefetching.current = false;
-    }
-  }, []);
+    if (cur && Date.now() - cur.at < SESSION_MAX_AGE_MS) return Promise.resolve();
+    prefetching.current = (async () => {
+      try {
+        const out = await api.startRun(APP_VERSION, stateRef.current.progress.current);
+        session.current = { runId: out.run_id, seed: out.seed >>> 0, at: Date.now() };
+        patch({ runSessionReady: true });
+      } catch {
+        session.current = null;
+        patch({ runSessionReady: false });
+      } finally {
+        prefetching.current = null;
+      }
+    })();
+    return prefetching.current;
+  }, [patch]);
 
   const takeRunSession = useCallback((): RunSession | null => {
     const cur = session.current;
     session.current = null;
+    patch({ runSessionReady: false });
     void prefetchRun();
     return cur && Date.now() - cur.at < SESSION_MAX_AGE_MS ? cur : null;
-  }, [prefetchRun]);
+  }, [prefetchRun, patch]);
 
-  const flushPending = useCallback(async () => {
-    if (stateRef.current.account !== "online") return;
-    const list = parsePending(await storage.getItem<string>(KEYS.pendingRuns, "[]"), Date.now());
-    const keep: PendingRun[] = [];
-    for (const p of list) {
-      try {
-        await api.finishRun(p.runId, p.body);
-      } catch (e) {
-        if (isNetworkError(e)) keep.push(p);
-      }
-    }
-    await storage.setItem(KEYS.pendingRuns, JSON.stringify(keep));
+  const waitRunSession = useCallback(async (ms: number): Promise<boolean> => {
+    const ready = () => !!session.current && Date.now() - session.current.at < SESSION_MAX_AGE_MS;
+    if (ready()) return true;
+    const pending = prefetching.current ?? connecting.current;
+    if (!pending) return false;
+    await Promise.race([pending.then(() => undefined, () => undefined), new Promise((r) => setTimeout(r, ms))]);
+    // A connect that just finished starts the prefetch; give it the rest of the time.
+    if (!ready() && prefetching.current) await Promise.race([prefetching.current, new Promise((r) => setTimeout(r, ms / 2))]);
+    return ready();
   }, []);
+
+  /** Sends every queued run the server can check now; runs without a session get one first. */
+  const flushPending = useCallback(async (): Promise<void> => {
+    if (flushing.current) {
+      flushAgain.current = true;
+      return flushing.current;
+    }
+    if (flushTimer.current) {
+      clearTimeout(flushTimer.current);
+      flushTimer.current = null;
+    }
+    flushing.current = (async () => {
+      if (stateRef.current.account !== "online") return;
+      let list = parsePending(await storage.getItem<string>(KEYS.pendingRuns, "[]"), Date.now());
+      const save = () => storage.setItem(KEYS.pendingRuns, JSON.stringify(list));
+      const setStatus = (key: string, status: RunStatus, newRecord = false) => {
+        if (stateRef.current.lastRun.key === key) patch({ lastRun: { status, newRecord, key } });
+      };
+      // 1. Runs played before the server woke up: a fresh session; they are sent once it covers the run.
+      for (const p of list.filter((x) => x.runId === null)) {
+        try {
+          const out = await api.startRun(APP_VERSION, p.body.district ?? stateRef.current.progress.current);
+          const next = withSession(p, out.run_id, Date.now());
+          list = list.map((x) => (pendingKey(x) === pendingKey(p) ? next : x));
+          await save();
+          setStatus(pendingKey(p), "waking");
+        } catch {
+          break; // no server yet (or rate limited): tried again on the next connect or foreground
+        }
+      }
+      // 2. Everything that is due.
+      for (const p of duePending(list, Date.now())) {
+        const key = pendingKey(p);
+        let drop = true;
+        try {
+          const out = await api.finishRun(p.runId as string, p.body);
+          setStatus(key, out.flagged ? "flagged" : out.accepted ? "ranked" : "notRanked", out.new_record);
+          if (out.accepted) onRunAccepted.current();
+        } catch (e) {
+          if (isNetworkError(e)) drop = false;
+          else if (e instanceof ApiError && e.status === 425) {
+            // The server's clock does not cover the run yet: try again a little later, nothing is lost.
+            drop = false;
+            list = list.map((x) => (pendingKey(x) === key ? { ...x, notBefore: Date.now() + 15_000 } : x));
+          } else setStatus(key, e instanceof ApiError && e.status === 409 ? "ranked" : "notRanked");
+        }
+        if (drop) list = list.filter((x) => pendingKey(x) !== key);
+        await save();
+      }
+      const wait = nextDueIn(list, Date.now());
+      if (wait !== null) flushTimer.current = setTimeout(() => void flushPending(), wait + 250);
+    })().finally(() => {
+      flushing.current = null;
+      if (flushAgain.current) {
+        flushAgain.current = false;
+        void flushPending();
+      }
+    });
+    return flushing.current;
+  }, [patch]);
+
+  /** A run that started before the server answered: connect and get a session while it is still running. */
+  const lateRunSession = useCallback(async (): Promise<RunSession | null> => {
+    const acc = stateRef.current.account;
+    if (acc === "none" || acc === "legacy" || acc === "conflict" || deletedThisSession.current) return null;
+    if (acc !== "online") await ensureOnlineRef.current();
+    if (stateRef.current.account !== "online") return null;
+    await prefetchRun();
+    const cur = session.current;
+    if (!cur) return null;
+    session.current = null;
+    patch({ runSessionReady: false });
+    void prefetchRun();
+    return cur;
+  }, [prefetchRun, patch]);
+
+  useEffect(
+    () => () => {
+      if (flushTimer.current) clearTimeout(flushTimer.current);
+    },
+    [],
+  );
 
   // ------------------------------------------------------------- missions
   const refreshMissions = useCallback(async () => {
@@ -469,6 +578,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       /* keep the last list */
     }
   }, [patch]);
+
+  useEffect(() => {
+    onRunAccepted.current = () => void refreshMissions();
+  }, [refreshMissions]);
 
   // ------------------------------------------------------------- welcome pack
   const addKeys = useCallback(
@@ -498,13 +611,10 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
           // 403: the server sees no active subscription. Anything else: retry later.
           await storage.setItem(KEYS.welcomePending, !(e instanceof ApiError && e.status === 403));
         }
-      } else if (account === "legacy" || account === "none") {
-        // No 2.0 server: keep the 1.0.x behaviour (granted once on this phone).
-        if (!localGranted) {
-          await addKeys(WELCOME_KEYS);
-          await storage.setItem(KEYS.welcomePack, true);
-        }
       } else {
+        // 3.0.0: the pack is given only by the server, which checks the subscription and that
+        // this purchase never received it before (also on a deleted account). Offline, on an
+        // old server or without a server it waits; it is never granted on the phone alone.
         await storage.setItem(KEYS.welcomePending, true);
       }
     } finally {
@@ -686,18 +796,34 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   }, [connect]);
 
   useEffect(() => {
+    ensureOnlineRef.current = ensureOnline;
+  }, [ensureOnline]);
+
+  useEffect(() => {
     if (!state.loaded || state.account !== "loading") return;
     const timer = setTimeout(() => void ensureOnline(), 0);
     return () => clearTimeout(timer);
   }, [state.loaded, state.account, ensureOnline]);
 
-  // Retry when the app comes back to the foreground after being offline.
+  // Retry when the app comes back to the foreground; queued runs are sent then too.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active" && stateRef.current.account === "offline") void ensureOnline();
+      if (s !== "active") return;
+      if (stateRef.current.account === "offline") void ensureOnline();
+      else if (stateRef.current.account === "online") void flushPending();
     });
     return () => sub.remove();
-  }, [ensureOnline]);
+  }, [ensureOnline, flushPending]);
+
+  // The free server plan sleeps and needs about a minute to wake: while it cannot be reached,
+  // try again every 30 s in the foreground, so queued runs reach the leaderboard without a restart.
+  useEffect(() => {
+    if (state.account !== "offline") return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active" && stateRef.current.account === "offline") void ensureOnline();
+    }, OFFLINE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [state.account, ensureOnline]);
 
   const retryConnect = useCallback(async () => {
     if (stateRef.current.account === "offline") {
@@ -910,7 +1036,6 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
           }
           return;
         }
-        if (!sess) return patch({ lastRun: { status: "notRanked", newRecord: false } });
         const body: PendingRun["body"] = {
           score: r.score,
           coins: r.coins,
@@ -920,24 +1045,35 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
           district: r.district,
           stats: { jumps: r.stats.jumps, rolls: r.stats.rolls, powerups: r.stats.powerups },
         };
-        const queue = async () => {
+        const now = Date.now();
+        const key = sess ? sess.runId : `local-${now}`;
+        const queue = async (entry: PendingRun, status: RunStatus) => {
           const list = parsePending(await storage.getItem<string>(KEYS.pendingRuns, "[]"), Date.now());
-          await storage.setItem(KEYS.pendingRuns, JSON.stringify(enqueue(list, { runId: sess.runId, at: sess.at, body })));
-          patch({ lastRun: { status: "queued", newRecord: false } });
+          await storage.setItem(KEYS.pendingRuns, JSON.stringify(enqueue(list, { ...entry, key })));
+          patch({ lastRun: { status, newRecord: false, key } });
+          void flushPending();
         };
-        if (account !== "online") return queue();
+        if (account === "none" || account === "conflict") return patch({ lastRun: { status: "notRanked", newRecord: false, key } });
+        // The run started before the server woke up: it is kept and sent with a session obtained later.
+        if (!sess) return queue({ runId: null, at: now, body }, account === "online" ? "waking" : "queued");
+        // A session that arrived during the run: sent once the server's clock covers the whole run.
+        const notBefore = earliestSubmit(sess.at, r.durationMs);
+        if (notBefore > now) return queue({ runId: sess.runId, at: sess.at, notBefore, body }, "waking");
+        if (account !== "online") return queue({ runId: sess.runId, at: sess.at, body }, "queued");
+        patch({ lastRun: { status: "pending", newRecord: false, key } });
         try {
           const out = await api.finishRun(sess.runId, body);
-          patch({ lastRun: { status: out.flagged ? "flagged" : out.accepted ? "ranked" : "notRanked", newRecord: out.new_record } });
+          patch({ lastRun: { status: out.flagged ? "flagged" : out.accepted ? "ranked" : "notRanked", newRecord: out.new_record, key } });
           if (out.accepted) void refreshMissions();
         } catch (e) {
-          if (isNetworkError(e)) await queue();
-          else patch({ lastRun: { status: "notRanked", newRecord: false } });
+          if (isNetworkError(e)) await queue({ runId: sess.runId, at: sess.at, body }, "queued");
+          else if (e instanceof ApiError && e.status === 425) await queue({ runId: sess.runId, at: sess.at, notBefore: Date.now() + 15_000, body }, "waking");
+          else patch({ lastRun: { status: "notRanked", newRecord: false, key } });
         }
       })();
       return { isRecord, completed, unlocked };
     },
-    [patch, scheduleSave, recoverOnline, refreshMissions, prefetchRun],
+    [patch, scheduleSave, recoverOnline, refreshMissions, prefetchRun, flushPending],
   );
 
   // ------------------------------------------------------------- settings
@@ -1205,6 +1341,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       registerSongChange,
       setAdFree,
       takeRunSession,
+      waitRunSession,
+      lateRunSession,
       setGraphics,
       setLanguage,
       setOnlineVisible,
@@ -1225,6 +1363,7 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
     [
       state, look, recordRun, setNickname, setHaptics, setSound, setMusic, setShadows, setMusicTrack, markTutorialSeen, resetTutorial,
       resetLocalData, ensureOnline, recoverOnline, addKeys, spendKeys, registerPlay, registerSongChange, setAdFree, takeRunSession,
+      waitRunSession, lateRunSession,
       setGraphics, setLanguage, setOnlineVisible, markHintSeen, refreshMissions, claimMission, buyItem, equipItem, selectDistrict,
       levelForRun, deleteAccount, startFresh, createTransferCode, redeemCode, resolveConflictNewProfile, retryConnect, answerRate,
       recoveryAsk, answerRecovery, renewRecoveryCode, ensureRecoveryNow,

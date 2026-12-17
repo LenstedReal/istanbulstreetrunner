@@ -1,5 +1,5 @@
 {
- "updated": "2026-11-08",
+ "updated": "2026-12-17",
  "contact": "contact.istanbulrunner@proton.me",
  "developer": "LenstedReal",
  "privacy": {
@@ -38,12 +38,12 @@
      ]
     },
     {
-     "h": "5. Reklamlar (Google AdMob)",
+     "h": "5. Reklamlar (InMobi ve Google AdMob)",
      "p": [
-      "Ücretsiz sürümde Google AdMob reklamları gösterilir. Google; reklam kimliği, IP adresi, cihaz ve uygulama bilgileri ile reklam etkileşimlerini reklam sunmak, ölçmek ve dolandırıcılığı önlemek için işleyebilir.",
-      "Oyun ilk açılışta doğum yılını sorar. Cevap gelmeden hiçbir reklam isteği gönderilmez. 13 yaşından küçükler için reklam istekleri Google'a \"çocuklara yönelik\" (COPPA) olarak işaretlenir: yalnızca çocuklara uygun (G) içerikli, kişiselleştirilmemiş reklamlar gösterilir, reklam kimliği gönderilmez ve onay formu gösterilmez. 13–17 yaş için istekler \"rıza yaşının altında\" olarak işaretlenir: reklamlar kişiselleştirilmez, reklam kimliği gönderilmez ve içerik en fazla gençlere uygun (T) düzeydedir. Reklamlar, Google Play Aile Politikası'na uyduğunu beyan eden Google AdMob tarafından sunulur.",
-      "Avrupa Ekonomik Alanı, Birleşik Krallık ve İsviçre'de oyun açılırken Google'ın onay formu (UMP) gösterilir; kişiselleştirilmiş reklamlar yalnızca onay verirsen gösterilir. Kararını Ayarlar → Gizlilik → Reklam gizlilik seçenekleri'nden değiştirebilirsin.",
-      "Telefonunun ayarlarından reklam kimliğini sıfırlayabilir veya silebilirsin. Ayrıntılar: https://policies.google.com/privacy"
+      "Ücretsiz sürümde reklamlar öncelikle InMobi (InMobi Pte. Ltd.) tarafından, InMobi reklam bulamadığında yedek olarak Google AdMob tarafından gösterilir. Bu şirketler; reklam kimliği, IP adresi, cihaz ve uygulama bilgileri ile reklam etkileşimlerini reklam sunmak, ölçmek ve dolandırıcılığı önlemek için işleyebilir. Oyunda konum izni istenmez.",
+      "Oyun ilk açılışta doğum yılını sorar. Cevap gelmeden hiçbir reklam isteği gönderilmez. 13 yaşından küçükler için Google'a giden istekler \"çocuklara yönelik\" (COPPA) olarak işaretlenir: yalnızca çocuklara uygun (G) içerikli, kişiselleştirilmemiş reklamlar gösterilir, reklam kimliği gönderilmez ve onay formu gösterilmez. 13–17 yaş için istekler \"rıza yaşının altında\" olarak işaretlenir: reklamlar kişiselleştirilmez, reklam kimliği gönderilmez ve içerik en fazla gençlere uygun (T) düzeydedir. 18 yaşından küçükler için InMobi yaş sınırlamalı modda çalışır ve reklam kimliği gibi cihaz tanımlayıcılarını göndermez. InMobi ve Google AdMob, Google Play Aile Politikası'na uyduğunu beyan eden reklam SDK'ları listesindedir.",
+      "Avrupa Ekonomik Alanı, Birleşik Krallık ve İsviçre'de oyun açılırken Google'ın onay formu (UMP) gösterilir; verdiğin karar InMobi'ye de standart onay sinyaliyle (IAB TCF) iletilir ve kişiselleştirilmiş reklamlar yalnızca onay verirsen gösterilir. Kararını Ayarlar → Gizlilik → Reklam gizlilik seçenekleri'nden değiştirebilirsin.",
+      "Telefonunun ayarlarından reklam kimliğini sıfırlayabilir veya silebilirsin. Ayrıntılar: https://www.inmobi.com/privacy-policy ve https://policies.google.com/privacy"
      ]
     },
     {
@@ -51,6 +51,7 @@
      "p": [
       "Aylık reklamsız üyelik Google Play üzerinden satın alınır. Ödeme bilgilerini Google işler; biz kart bilgini görmeyiz.",
       "Abonelik durumunu doğrulamak için RevenueCat hizmeti kullanılır. RevenueCat'e oyuncu kimliğin ve Google Play'in satın alma kaydı iletilir. Ayrıntılar: https://www.revenuecat.com/privacy",
+      "50 anahtarlık hoş geldin paketi her abonelik satın alımı için yalnızca bir kez verilir. Bunun için Google Play sipariş numarasından geri döndürülemez, anahtarlı bir özet (HMAC) üretilir ve saklanır; bu özet oyuncu kimliği, takma ad veya sipariş numarasının kendisini içermez ve hesabın silinse de kötüye kullanımı önlemek için en fazla 3 yıl tutulur.",
       "Satın almalar Google Play'in ödeme ekranından yapılır; Google Play'deki ebeveyn denetimleri ve aile yöneticisinin satın alma onayı burada da geçerlidir. 18 yaşından küçükler satın almayı ebeveyninin izniyle yapmalıdır."
      ]
     },
@@ -59,15 +60,16 @@
      "p": [
       "Oyunu ve çevrimiçi özellikleri (sıralama, arkadaşlar, görevler, bulut kaydı) sunmak: KVKK m.5/2-c (sözleşmenin ifası).",
       "Hile önleme, güvenlik ve kötüye kullanımın engellenmesi: KVKK m.5/2-f (meşru menfaat).",
-      "Kişiselleştirilmiş reklam: açık rıza (UMP onayı). Kişiselleştirilmemiş reklam ve ölçüm: meşru menfaat.",
+      "Kişiselleştirilmiş reklam: açık rıza (UMP onayı, InMobi'ye TCF ile iletilir). Kişiselleştirilmemiş reklam ve ölçüm: meşru menfaat.",
       "Abonelik yönetimi: sözleşmenin ifası.",
-      "Yaş grubu (13 yaş altı / 13–17 / 18+): yalnızca telefonda tutulur, sunucuya gönderilmez; reklam ayarlarını ve yarışmaya katılımı yasal yükümlülüklere (KVKK m.5/2-ç) ve Google Play Aile Politikası'na uygun belirlemek için kullanılır."
+      "Hoş geldin paketinin her satın alım için bir kez verilmesi (kötüye kullanımın önlenmesi): KVKK m.5/2-f (meşru menfaat).",
+      "Yaş grubu (13 yaş altı / 13–17 / 18+): yalnızca telefonda tutulur, sunucuya gönderilmez; reklam ayarlarını ve yaşa bağlı oyun özelliklerini yasal yükümlülüklere (KVKK m.5/2-ç) ve Google Play Aile Politikası'na uygun belirlemek için kullanılır."
      ]
     },
     {
      "h": "8. Verilerin aktarıldığı yerler",
      "p": [
-      "Oyun sunucusu Render (Render Services, Inc.) üzerinde, veritabanı MongoDB Atlas (MongoDB, Inc.) üzerinde çalışır. Bu sunucular Türkiye dışında bulunabilir. Reklam verileri Google'a, abonelik verileri Google Play ve RevenueCat'e aktarılır.",
+      "Oyun sunucusu Render (Render Services, Inc.) üzerinde, veritabanı MongoDB Atlas (MongoDB, Inc.) üzerinde çalışır. Bu sunucular Türkiye dışında bulunabilir. Reklam verileri InMobi'ye ve Google'a, abonelik verileri Google Play ve RevenueCat'e aktarılır.",
       "Yurt dışına aktarım KVKK m.9'da öngörülen güvencelere (standart sözleşme) dayanılarak yapılır. Verilerin satılmaz ve bu sayılanlar dışında kimseyle paylaşılmaz; yasal zorunluluk hâlleri saklıdır."
      ]
     },
@@ -75,13 +77,15 @@
      "h": "9. Saklama süreleri",
      "p": [
       "Hesap verileri (kurtarma kodunun özeti dahil), hesabını silene kadar saklanır.",
-      "Koşu doğrulama kayıtları 180 gün, eski sürümden gelen koşu kayıtları 30 gün, güvenlik kayıtları 90 gün, hesap aktarma kodları 24 saat, çevrimiçi sinyali 3 dakika sonra otomatik silinir."
+      "Koşu doğrulama kayıtları 180 gün, eski sürümden gelen koşu kayıtları 30 gün, güvenlik kayıtları 90 gün, hesap aktarma kodları 24 saat, çevrimiçi sinyali 3 dakika sonra otomatik silinir.",
+      "Hoş geldin paketi için tutulan anonim özetler (6. bölüm) hesap silinse de en fazla 3 yıl saklanır ve sonra otomatik silinir."
      ]
     },
     {
      "h": "10. Hesabını ve verilerini silme",
      "p": [
       "Oyunda: Ayarlar → Gizlilik → Hesabı sil. Takma adın, skorların, arkadaşlıkların, görevlerin, bulut kaydın, kurtarma kodun ve sunucudaki diğer tüm hesap verilerin hemen silinir; telefondaki oyun verileri de sıfırlanır.",
+      "Tek istisna, hoş geldin paketinin aynı satın alım için ikinci kez verilmesini önleyen anonim özettir (6. bölüm); seni tanımlayan hiçbir bilgi içermez.",
       "Oyuna erişemiyorsan contact.istanbulrunner@proton.me adresine arkadaş kodunla yaz; talebin en geç 30 gün içinde yerine getirilir. Ayrıntılar web sayfasındaki 'Hesap silme' bölümündedir.",
       "Abonelik hesap silinince iptal edilmez; Google Play → Abonelikler'den ayrıca iptal etmelisin."
      ]
@@ -98,8 +102,8 @@
      "p": [
       "Oyun 3 yaş ve üzeri herkes için uygundur ve çocuklar da oynayabilir (karma kitle). İlk açılışta tarafsız bir ekranda doğum yılı sorulur; hiçbir yıl önceden seçili değildir. Doğum yılının kendisi saklanmaz; yalnızca yaş grubu (13 yaş altı, 13–17, 18+) bu telefonda tutulur ve sunucuya gönderilmez.",
       "13 yaşından küçük oyunculardan yalnızca oyunun çalışması için gereken en az veri işlenir: anonim oyun hesabı (rastgele kimlik ve oyunun verdiği rastgele takma ad), skorlar, koşu doğrulama verileri, bulut kaydı ve güvenlik için IP adresi (2–4. bölümler). Ad, e-posta, telefon, konum veya fotoğraf istenmez. Çocuklar takma adını değiştiremez; böylece bir çocuğun yazdığı hiçbir şey başkalarına gösterilmez. Arkadaş eklemek yalnızca arkadaş koduyla olur; oyunda mesajlaşma yoktur.",
-      "13 yaşından küçükler iPhone yarışmasını görmez ve yarışmaya katılamaz. Yarışma 13 yaş ve üzeri içindir; 18 yaşından küçük bir kazanan ödülü ancak velisinin yazılı onayıyla alabilir.",
-      "Reklamlar 13 yaş altı için çocuklara yönelik, kişiselleştirilmemiş ve reklam kimliği gönderilmeden istenir (5. bölüm). Oyunda başka bir analiz veya takip aracı yoktur.",
+      "Oyunda ödüllü yarışma yoktur. Yalnızca 13 yaş ve üzerine açık olan iPhone 17 Pro Max yarışması 3.0.0 sürümüyle kalıcı olarak iptal edildi; 13 yaşından küçükler bu yarışmayı hiç görmedi.",
+      "Reklamlar 13 yaş altı için çocuklara yönelik, kişiselleştirilmemiş ve reklam kimliği gönderilmeden istenir; InMobi 18 yaş altında yaş sınırlamalı modda çalışır (5. bölüm). Oyunda başka bir analiz veya takip aracı yoktur.",
       "Ebeveyn veya veli olarak çocuğunun verilerini görmek ya da sildirmek istersen arkadaş kodunu yazarak bize ulaş (1. bölüm); hesabı ve tüm verilerini sileriz. Hesap, oyunda Ayarlar → Hesabı sil ile hemen de silinebilir."
      ]
     },
@@ -146,12 +150,12 @@
      ]
     },
     {
-     "h": "5. Ads (Google AdMob)",
+     "h": "5. Ads (InMobi and Google AdMob)",
      "p": [
-      "The free version shows Google AdMob ads. Google may process the advertising ID, IP address, device and app information and ad interactions to serve and measure ads and prevent fraud.",
-      "The game asks for your birth year when it first opens. No ad request is sent before you answer. For players under 13, ad requests are tagged to Google as \"child-directed\" (COPPA): only non-personalised ads suitable for children (rated G) are shown, the advertising ID is not sent and no consent form is shown. For ages 13–17, requests are tagged \"under the age of consent\": ads are not personalised, the advertising ID is not sent and content is rated at most T (teen). Ads are served by Google AdMob, which has self-certified compliance with the Google Play Families policy.",
-      "In the European Economic Area, the UK and Switzerland, Google's consent form (UMP) is shown when the game starts; personalised ads are only shown with your consent. You can change your choice in Settings → Privacy → Ad privacy options.",
-      "You can reset or delete the advertising ID in your phone's settings. Details: https://policies.google.com/privacy"
+      "The free version shows ads primarily from InMobi (InMobi Pte. Ltd.) and, when InMobi has no ad, from Google AdMob as a fallback. These companies may process the advertising ID, IP address, device and app information and ad interactions to serve and measure ads and prevent fraud. The game never asks for location permission.",
+      "The game asks for your birth year when it first opens. No ad request is sent before you answer. For players under 13, requests to Google are tagged as \"child-directed\" (COPPA): only non-personalised ads suitable for children (rated G) are shown, the advertising ID is not sent and no consent form is shown. For ages 13–17, requests are tagged \"under the age of consent\": ads are not personalised, the advertising ID is not sent and content is rated at most T (teen). For players under 18, InMobi runs in age-restricted mode and sends no device identifiers such as the advertising ID. InMobi and Google AdMob are on the list of ad SDKs that have self-certified compliance with the Google Play Families policy.",
+      "In the European Economic Area, the UK and Switzerland, Google's consent form (UMP) is shown when the game starts; your choice is also passed to InMobi through the standard consent signal (IAB TCF), and personalised ads are only shown with your consent. You can change your choice in Settings → Privacy → Ad privacy options.",
+      "You can reset or delete the advertising ID in your phone's settings. Details: https://www.inmobi.com/privacy-policy and https://policies.google.com/privacy"
      ]
     },
     {
@@ -159,6 +163,7 @@
      "p": [
       "The monthly ad-free membership is bought through Google Play. Google processes the payment details; we never see your card.",
       "RevenueCat is used to verify the subscription status. Your player ID and Google Play's purchase record are sent to RevenueCat. Details: https://www.revenuecat.com/privacy",
+      "The 50-key welcome pack is given only once per subscription purchase. For this, an irreversible keyed hash (HMAC) of the Google Play order number is created and kept; it contains no player ID, nickname or the order number itself, and it is kept for at most 3 years, also after the account is deleted, to prevent abuse.",
       "Purchases go through Google Play's payment screen, so Google Play parental controls and the family manager's purchase approval apply. Players under 18 should only buy with a parent's permission."
      ]
     },
@@ -167,15 +172,16 @@
      "p": [
       "Providing the game and its online features (leaderboard, friends, missions, cloud save): performance of a contract (KVKK art. 5/2-c, GDPR art. 6(1)(b)).",
       "Anti-cheat, security and abuse prevention: legitimate interest (KVKK art. 5/2-f, GDPR art. 6(1)(f)).",
-      "Personalised ads: consent (UMP). Non-personalised ads and measurement: legitimate interest.",
+      "Personalised ads: consent (UMP, passed to InMobi through TCF). Non-personalised ads and measurement: legitimate interest.",
       "Managing the subscription: performance of a contract.",
-      "Age group (under 13 / 13–17 / 18+): kept on the phone only and never sent to our server; used to set ads and contest eligibility as required by law (KVKK art. 5/2-ç, GDPR art. 6(1)(c)) and the Google Play Families policy."
+      "Giving the welcome pack only once per purchase (abuse prevention): legitimate interest (KVKK art. 5/2-f, GDPR art. 6(1)(f)).",
+      "Age group (under 13 / 13–17 / 18+): kept on the phone only and never sent to our server; used to set ads and age-dependent game features as required by law (KVKK art. 5/2-ç, GDPR art. 6(1)(c)) and the Google Play Families policy."
      ]
     },
     {
      "h": "8. Recipients and transfers",
      "p": [
-      "The game server runs on Render (Render Services, Inc.) and the database on MongoDB Atlas (MongoDB, Inc.). These servers may be located outside Turkey. Ad data goes to Google; subscription data to Google Play and RevenueCat.",
+      "The game server runs on Render (Render Services, Inc.) and the database on MongoDB Atlas (MongoDB, Inc.). These servers may be located outside Turkey. Ad data goes to InMobi and Google; subscription data to Google Play and RevenueCat.",
       "Transfers abroad rely on the safeguards in KVKK art. 9 (standard contractual clauses). Your data is not sold and not shared with anyone else, except where the law requires it."
      ]
     },
@@ -183,13 +189,15 @@
      "h": "9. Retention",
      "p": [
       "Account data (including the hash of your recovery code) is kept until you delete your account.",
-      "Run verification records are deleted automatically after 180 days, runs from the old app version after 30 days, security logs after 90 days, account transfer codes after 24 hours and the online signal after 3 minutes."
+      "Run verification records are deleted automatically after 180 days, runs from the old app version after 30 days, security logs after 90 days, account transfer codes after 24 hours and the online signal after 3 minutes.",
+      "The anonymous welcome-pack hashes (section 6) are kept for at most 3 years, also after account deletion, and then deleted automatically."
      ]
     },
     {
      "h": "10. Deleting your account and data",
      "p": [
       "In the game: Settings → Privacy → Delete account. Your nickname, scores, friendships, missions, cloud save, recovery code and all other account data on the server are deleted immediately, and the game data on the phone is reset.",
+      "The only exception is the anonymous hash that stops the welcome pack being given twice for the same purchase (section 6); it contains nothing that identifies you.",
       "If you cannot open the game, write to contact.istanbulrunner@proton.me with your friend code; the request is completed within 30 days. See 'Account deletion' on the website for details.",
       "Deleting the account does not cancel a subscription; cancel it separately in Google Play → Subscriptions."
      ]
@@ -206,8 +214,8 @@
      "p": [
       "The game is suitable for everyone aged 3 and over and children may play it (mixed audience). On first launch a neutral screen asks for the birth year; no year is preselected. The birth year itself is not stored; only the age group (under 13, 13–17, 18+) is kept on this phone and never sent to our server.",
       "From players under 13 we process only the minimum the game needs to work: the anonymous game account (random ID and a random nickname given by the game), scores, run verification data, cloud save and the IP address for security (sections 2–4). No name, email, phone number, location or photo is asked. Children cannot change their nickname, so nothing a child types is shown to others. Friends are added only by friend code; there is no chat in the game.",
-      "Players under 13 do not see the iPhone contest and cannot take part. The contest is for ages 13 and over; a winner under 18 can only receive the prize with a parent's or guardian's written consent.",
-      "For players under 13, ads are requested as child-directed, non-personalised and without the advertising ID (section 5). The game has no other analytics or tracking tools.",
+      "There is no prize contest in the game. The iPhone 17 Pro Max contest, which was open only to ages 13 and over, was cancelled permanently with version 3.0.0; players under 13 never saw it.",
+      "For players under 13, ads are requested as child-directed, non-personalised and without the advertising ID; InMobi runs in age-restricted mode for players under 18 (section 5). The game has no other analytics or tracking tools.",
       "As a parent or guardian you can ask to see or delete your child's data by writing to us with the friend code (section 1); we delete the account and all its data. The account can also be deleted at once in the game under Settings → Delete account."
      ]
     },
@@ -230,7 +238,7 @@
      "h": "1. Oyunu kullanma",
      "p": [
       "Oyunu kişisel ve ticari olmayan amaçla oynayabilirsin. Oyunun kodunu, grafiklerini veya seslerini kopyalamak, değiştirmek ya da dağıtmak yasaktır.",
-      "Oyun 3 yaş ve üzeri herkes içindir. İlk açılışta doğum yılın sorulur ve oyun bazı özellikleri yaşına göre ayarlar: 13 yaşından küçükler takma adını değiştiremez ve ödüllü yarışmaya katılamaz. 18 yaşından küçükler satın alma yapmadan önce ebeveyninden izin almalıdır."
+      "Oyun 3 yaş ve üzeri herkes içindir. İlk açılışta doğum yılın sorulur ve oyun bazı özellikleri yaşına göre ayarlar: 13 yaşından küçükler takma adını değiştiremez. 18 yaşından küçükler satın alma yapmadan önce ebeveyninden izin almalıdır."
      ]
     },
     {
@@ -255,14 +263,15 @@
     {
      "h": "5. Reklamsız üyelik",
      "p": [
-      "Aylık üyelik Google Play üzerinden satılır ve iptal edilene kadar her ay otomatik yenilenir. İptal, Google Play → Abonelikler'den yapılır ve dönem sonunda geçerli olur. Üyelik reklamları kaldırır, müzik değiştirmeyi sınırsız yapar ve bir kez 50 anahtarlık hoş geldin paketi verir. İadeler Google Play kurallarına tabidir."
+      "Aylık üyelik Google Play üzerinden satılır ve iptal edilene kadar her ay otomatik yenilenir. İptal, Google Play → Abonelikler'den yapılır ve dönem sonunda geçerli olur. Üyelik, koşular arasındaki geçiş reklamlarını ve müzik değişimindeki reklamı kaldırır, müzik değiştirmeyi sınırsız yapar ve her abonelik satın alımı için bir kez 50 anahtarlık hoş geldin paketi verir (hesap silinip yeniden açılsa da aynı satın alım için tekrar verilmez). \"Reklam izle ve devam et\" isteğe bağlı olarak kalır; üyeler de istedikleri zaman kullanabilir. İadeler Google Play kurallarına tabidir."
      ]
     },
     {
      "h": "6. Hizmetin sürekliliği",
      "p": [
       "Çevrimiçi özellikler bakım veya arıza nedeniyle geçici olarak kullanılamayabilir. Oyunun özellikleri zamanla değişebilir.",
-      "Yayın öncesi test döneminden kalan hesaplar ve sıralama, geliştirici tarafından sıfırlanabilir; sıfırlamadan önce veriler yedeklenir ve geri yüklenebilir. Yayından sonra gerçek oyuncu hesapları ancak bu koşullara aykırılık (hile, uygunsuz ad) hâlinde silinir."
+      "Yayın öncesi test döneminden kalan hesaplar ve sıralama, geliştirici tarafından sıfırlanabilir; sıfırlamadan önce veriler yedeklenir ve geri yüklenebilir. Yayından sonra gerçek oyuncu hesapları ancak bu koşullara aykırılık (hile, uygunsuz ad) hâlinde silinir.",
+      "iPhone 17 Pro Max yarışması kalıcı olarak iptal edilmiştir: yarışma yapılmayacak, kazanan belirlenmeyecek ve ödül verilmeyecektir. Ayrıntılar: https://lenstedreal.github.io/istanbulstreetrunner/yarisma.html"
      ]
     },
     {
@@ -287,7 +296,7 @@
      "h": "1. Using the game",
      "p": [
       "You may play the game for personal, non-commercial purposes. Copying, modifying or distributing the game's code, graphics or sounds is not allowed.",
-      "The game is for everyone aged 3 and over. Your birth year is asked on first launch and some features follow your age: players under 13 cannot change their nickname or take part in the prize contest. Players under 18 should ask a parent before buying anything."
+      "The game is for everyone aged 3 and over. Your birth year is asked on first launch and some features follow your age: players under 13 cannot change their nickname. Players under 18 should ask a parent before buying anything."
      ]
     },
     {
@@ -312,14 +321,15 @@
     {
      "h": "5. Ad-free membership",
      "p": [
-      "The monthly membership is sold through Google Play and renews automatically every month until cancelled. Cancel it in Google Play → Subscriptions; the cancellation applies at the end of the period. The membership removes ads, makes music changes unlimited and gives a one-time welcome pack of 50 keys. Refunds follow Google Play's rules."
+      "The monthly membership is sold through Google Play and renews automatically every month until cancelled. Cancel it in Google Play → Subscriptions; the cancellation applies at the end of the period. The membership removes the interstitial ads between runs and the ad for changing music, makes music changes unlimited and gives a 50-key welcome pack once per subscription purchase (not again for the same purchase, even if the account is deleted and created again). \"Watch an ad to continue\" stays optional; members can still use it whenever they like. Refunds follow Google Play's rules."
      ]
     },
     {
      "h": "6. Availability",
      "p": [
       "Online features may be temporarily unavailable because of maintenance or outages. Game features may change over time.",
-      "Accounts and rankings left over from the pre-release test period may be reset by the developer; the data is backed up before a reset and can be restored. After release, real player accounts are deleted only for a breach of these terms (cheating, an inappropriate name)."
+      "Accounts and rankings left over from the pre-release test period may be reset by the developer; the data is backed up before a reset and can be restored. After release, real player accounts are deleted only for a breach of these terms (cheating, an inappropriate name).",
+      "The iPhone 17 Pro Max contest has been cancelled permanently: it will not take place, no winner will be chosen and no prize will be given. Details: https://lenstedreal.github.io/istanbulstreetrunner/yarisma.html"
      ]
     },
     {
@@ -377,6 +387,7 @@
       "React Native Async Storage – MIT License",
       "React Native Keyboard Controller – MIT License",
       "React Native Safe Area Context – MIT License",
+      "InMobi Android SDK – Copyright InMobi Pte. Ltd. – InMobi yayıncı koşullarıyla kullanılır",
       "react-native-google-mobile-ads – Copyright Invertase – Apache License 2.0",
       "react-native-purchases – Copyright RevenueCat, Inc. – MIT License",
       "date-fns, dayjs – MIT License",
@@ -392,7 +403,7 @@
     {
      "h": "Markalar ve isimler",
      "p": [
-      "Google Play, Android ve AdMob, Google LLC'nin ticari markalarıdır. RevenueCat, Render ve MongoDB Atlas ilgili şirketlerin markalarıdır. Bu oyun Google, RevenueCat, Render veya MongoDB tarafından üretilmemiş, desteklenmemiş ve onaylanmamıştır; adları yalnızca kullanılan hizmetleri belirtmek için geçer.",
+      "Google Play, Android ve AdMob, Google LLC'nin ticari markalarıdır. InMobi, InMobi Pte. Ltd.'nin; RevenueCat, Render ve MongoDB Atlas ilgili şirketlerin markalarıdır. Bu oyun Google, InMobi, RevenueCat, Render veya MongoDB tarafından üretilmemiş, desteklenmemiş ve onaylanmamıştır; adları yalnızca kullanılan hizmetleri belirtmek için geçer.",
       "İstiklal, Galata, Eminönü, Boğaz, Galata Köprüsü gibi semt ve yer adları İstanbul'un kamuya açık coğrafi adlarıdır. Oyundaki tramvay, otobüs, vapur ve binalar stilize, hayali tasarımlardır; İstanbul Büyükşehir Belediyesi, İETT, Metro İstanbul, Şehir Hatları veya başka bir kurumla bağlantı ya da onay yoktur.",
       "Müzik bölümündeki parça adları ve süs adlar LenstedReal'e aittir; başka bir sanatçıya, yapımcıya veya müzik hizmetine atıf içermez.",
       "Oyuncuların seçtiği takma adlar oyunculara aittir; oyun bu adları yalnızca sıralama ve arkadaş listelerinde gösterir."
@@ -438,6 +449,7 @@
       "React Native Async Storage – MIT License",
       "React Native Keyboard Controller – MIT License",
       "React Native Safe Area Context – MIT License",
+      "InMobi Android SDK – Copyright InMobi Pte. Ltd. – used under the InMobi publisher terms",
       "react-native-google-mobile-ads – Copyright Invertase – Apache License 2.0",
       "react-native-purchases – Copyright RevenueCat, Inc. – MIT License",
       "date-fns, dayjs – MIT License",
@@ -453,7 +465,7 @@
     {
      "h": "Trademarks and names",
      "p": [
-      "Google Play, Android and AdMob are trademarks of Google LLC. RevenueCat, Render and MongoDB Atlas are trademarks of their respective companies. This game is not made, sponsored or endorsed by Google, RevenueCat, Render or MongoDB; the names appear only to identify the services used.",
+      "Google Play, Android and AdMob are trademarks of Google LLC. InMobi is a trademark of InMobi Pte. Ltd.; RevenueCat, Render and MongoDB Atlas are trademarks of their respective companies. This game is not made, sponsored or endorsed by Google, InMobi, RevenueCat, Render or MongoDB; the names appear only to identify the services used.",
       "District and place names such as İstiklal, Galata, Eminönü, Bosphorus and Galata Bridge are public geographic names of Istanbul. The tram, bus, ferry and buildings in the game are stylised, fictional designs; there is no connection with or endorsement by the Istanbul Metropolitan Municipality, İETT, Metro İstanbul, Şehir Hatları or any other organisation.",
       "The track names and the playful credits in the Music section belong to LenstedReal; they are not an attribution to any other artist, producer or music service.",
       "Nicknames chosen by players belong to the players; the game shows them only in rankings and friend lists."
@@ -485,7 +497,8 @@
      "h": "Silinen veriler",
      "p": [
       "Takma ad, oyuncu kimlikleri, arkadaş kodu, skorlar, koşu kayıtları, arkadaşlıklar, engellemeler, şikâyetler, günlük görevler, bulut kaydı, oturum anahtarları, aktarma kodları ve kurtarma kodu.",
-      "Güvenlik kayıtlarında yalnızca geri döndürülemez özetler kalır ve 90 gün içinde silinir."
+      "Güvenlik kayıtlarında yalnızca geri döndürülemez özetler kalır ve 90 gün içinde silinir.",
+      "Hoş geldin paketinin aynı satın alım için ikinci kez verilmesini önleyen anonim özet kalır; oyuncu kimliği, takma ad veya sipariş numarası içermez ve en fazla 3 yıl sonra silinir."
      ]
     },
     {
@@ -518,7 +531,8 @@
      "h": "What is deleted",
      "p": [
       "Nickname, player IDs, friend code, scores, run records, friendships, blocks, reports, daily missions, cloud save, session keys, transfer codes and the recovery code.",
-      "Security logs only keep irreversible hashes, which are deleted within 90 days."
+      "Security logs only keep irreversible hashes, which are deleted within 90 days.",
+      "The anonymous hash that stops the welcome pack being given twice for the same purchase stays; it contains no player ID, nickname or order number and is deleted after at most 3 years."
      ]
     },
     {

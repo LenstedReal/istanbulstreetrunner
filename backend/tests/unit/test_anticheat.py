@@ -54,3 +54,18 @@ def test_legacy_caps():
 def test_one_hour_at_top_speed_fits_legacy_cap():
     distance = simulate_best_run(3600)
     assert 2 * distance <= anticheat.LEGACY_SCORE_CAP
+
+
+def test_too_early_refuses_runs_longer_than_their_session():
+    from app.anticheat import CLIENT_TIME_SLACK_S, RUN_TTL_S, too_early
+
+    # Normal case: session fetched before the run.
+    assert too_early(60_000, 61) is False
+    # A late session (server woke mid-run): refused until the session covers the run, never flagged.
+    assert too_early(60_000, 20) is True
+    assert too_early(60_000, 60 - CLIENT_TIME_SLACK_S) is False
+    # What the phone does: send at duration - 3 s of client-measured session age.
+    assert too_early(90_000, 87) is False
+    # Expired sessions are left to finish_run's own "expired" handling.
+    assert too_early(10**9, RUN_TTL_S + 1) is False
+    assert too_early(0, 0) is False

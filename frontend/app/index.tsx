@@ -6,11 +6,14 @@ import { AppState, Platform, Share, StyleSheet, Text, TextInput, View, type Gest
 
 import { ads } from "@/src/ads/ads";
 import { knownAudience, loadAudience, saveAudience, useAudience } from "@/src/age";
+import { contestAllowed } from "@/src/age-logic";
 import { audio } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
 import { AgeGate } from "@/src/components/game/AgeGate";
+import { ContestNotice } from "@/src/components/game/ContestNotice";
 import { GameOverSheet } from "@/src/components/game/GameOverSheet";
 import { Hud } from "@/src/components/game/Hud";
+import { BrandIntro } from "@/src/components/game/BrandIntro";
 import { IntroOverlay } from "@/src/components/game/IntroOverlay";
 import { MainMenu } from "@/src/components/game/MainMenu";
 import { ReviveSheet } from "@/src/components/game/ReviveSheet";
@@ -30,9 +33,11 @@ import {
 } from "@/src/game/engine";
 import { effectiveQuality, pickAutoQuality, resolveProfile } from "@/src/game/quality/profiles";
 import { probeCaps } from "@/src/game/render/pipeline";
+import { applyFpsToDisplay } from "@/src/display";
 import { fmt, t, useT } from "@/src/i18n";
 import { MAX_REVIVES, reviveCost, useProfile, type RunSession } from "@/src/profile";
 import { GOALS, goalMet, levelOf } from "@/src/progress";
+import { useContestNotice } from "@/src/contest-notice";
 import { codeKind, formatCode } from "@/src/recovery";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
@@ -74,10 +79,19 @@ export default function GameScreen() {
   const [glReady, setGlReady] = useState(false);
   const [glKey, setGlKey] = useState(0);
   const [introDone, setIntroDone] = useState(false);
+  // 3.0.0 opening: the LenstedReal brand film first, then the 8–20 s loading screen.
+  const [brandDone, setBrandDone] = useState(false);
+  /** Play was tapped and waits (at most 4 s) for the server's run session. */
+  const [starting, setStarting] = useState(false);
+  const startingRef = useRef(false);
+  /** Increments per run, so a session that arrives late is only attached to the run that asked for it. */
+  const runSeq = useRef(0);
   const audienceState = useAudience();
   const audience = knownAudience(audienceState);
   // The menu (and anything that can start a run or an ad) waits for the age screen.
   const menuReady = introDone && audience !== null;
+  // 3.0.0: the one-time "contest cancelled" notice (13+, where the contest was shown).
+  const contestNotice = useContestNotice(contestAllowed(audience), menuReady && profile.loaded, profile.account);
   const [revives, setRevives] = useState(0);
   const [adBusy, setAdBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; icon: "bulb" | "boat" | "warning" | "flag" } | null>(null);
@@ -110,7 +124,8 @@ export default function GameScreen() {
 
   const graphicsKey = useCallback(() => {
     const g = profileRef.current.graphics;
-    return `${effectiveQuality(g)}:${g.shadows}`;
+    // 3.0.0: the anti-aliasing choice is built into the render target, so it rebuilds too.
+    return `${effectiveQuality(g)}:${g.shadows}:${g.aa}`;
   }, []);
 
   const showToast = useCallback((text: string, icon: "bulb" | "boat" | "warning" | "flag" = "bulb", ms = 2600) => {
@@ -174,6 +189,8 @@ export default function GameScreen() {
 
   useEffect(() => {
     engineRef.current?.setFpsCap(profile.graphics.fps);
+    // 90 FPS asks Android for a 90 Hz+ display mode; 30/60 give the choice back to the system.
+    void applyFpsToDisplay(profile.graphics.fps);
   }, [profile.graphics.fps, glReady]);
 
   useEffect(() => {
@@ -222,6 +239,7 @@ export default function GameScreen() {
     onGameOver: async (r) => {
       setResult(r);
       audio.pauseMusic();
+      runSeq.current += 1; // a session still on its way no longer belongs to this finished run
       const out = await profileRef.current.recordRun({ ...r, revives: revivesRef.current }, sessionRef.current);
       sessionRef.current = null;
       setIsRecord(out.isRecord);
@@ -258,8 +276,13 @@ export default function GameScreen() {
       const g = profileRef.current.graphics;
       if (g.quality === "auto" && !g.autoResolved) void profileRef.current.setGraphics({ autoResolved: pickAutoQuality(fps) });
     },
-    onGraphicsFallback: () => {
+    onGraphicsFallback: (reason) => {
       const g = profileRef.current.graphics;
+      // MSAA alone failed: the engine already runs without it; remember that for later launches.
+      if (reason === "msaa") {
+        if (!g.msaaUnsafe) void profileRef.current.setGraphics({ msaaUnsafe: true });
+        return;
+      }
       const q = effectiveQuality(g);
       if (!g.unsafe.includes(q)) void profileRef.current.setGraphics({ unsafe: [...g.unsafe, q] });
     },
@@ -300,6 +323,14 @@ export default function GameScreen() {
     setRevives(0);
     setShowTutorial(!p.tutorialSeen);
     sessionRef.current = p.takeRunSession();
+    const seq = ++runSeq.current;
+    if (!sessionRef.current) {
+      // The server was still asleep: get a session while the player runs. The run is then sent once
+      // the session covers it (see recordRun), so it still reaches the world leaderboard.
+      void p.lateRunSession().then((late) => {
+        if (late && runSeq.current === seq && !sessionRef.current && modeRef.current !== "menu" && modeRef.current !== "gameover") sessionRef.current = late;
+      }).catch(() => undefined);
+    }
     goalDoneRef.current = p.progress.done.includes(p.progress.current);
     goalToastRef.current = goalDoneRef.current;
     engine.start({ district: p.progress.current, seed: sessionRef.current?.seed, level: p.levelForRun() });
@@ -308,12 +339,27 @@ export default function GameScreen() {
     if (p.haptics) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined);
   }, []);
 
-  /** Start immediately; interstitials are deferred until the run has ended. */
+  /**
+   * Start at once when a server session is ready; when one is still on its way (the server is
+   * waking), wait at most 4 s for it. Interstitials are deferred until the run has ended.
+   */
   const startRun = useCallback(() => {
-    beginRun();
-    void profileRef.current.registerPlay().then((due) => {
-      if (due) pendingInterstitialRef.current = true;
-    }).catch(() => undefined);
+    if (startingRef.current) return;
+    const go = () => {
+      beginRun();
+      void profileRef.current.registerPlay().then((due) => {
+        if (due) pendingInterstitialRef.current = true;
+      }).catch(() => undefined);
+    };
+    const p = profileRef.current;
+    if (p.runSessionReady || (p.account !== "online" && p.account !== "loading")) return go();
+    startingRef.current = true;
+    setStarting(true);
+    void p.waitRunSession(4000).catch(() => false).finally(() => {
+      startingRef.current = false;
+      setStarting(false);
+      go();
+    });
   }, [beginRun]);
 
   const reviveNow = useCallback(() => {
@@ -559,13 +605,13 @@ export default function GameScreen() {
           bestScore={profile.bestScore}
           coins={profile.coins}
           keys={profile.keys}
-          adBusy={adBusy}
+          adBusy={adBusy || starting}
           district={district}
           level={levelOf(district) + 1}
           goal={profile.progress.done.includes(district) ? null : GOALS[district]}
           onlineCount={profile.onlineCount}
           account={profile.account}
-          waking={profile.waking}
+          waking={profile.waking || starting}
           missionsReady={missionsReady}
           onPlay={startRun}
           onLeaderboard={() => openRoute("/leaderboard")}
@@ -679,10 +725,23 @@ export default function GameScreen() {
         </Sheet>
       ) : null}
 
+      {mode === "menu" && menuReady && contestNotice.due && profile.account !== "conflict" && !restoreOpen ? (
+        <ContestNotice onAck={contestNotice.acknowledge} />
+      ) : null}
+
       {introDone && audienceState === "unset" ? <AgeGate onDone={(a) => void saveAudience(a)} /> : null}
 
       {/* Launch screen sits on top of everything until the 3D scene is ready (3–7 s). */}
-      {!introDone ? <IntroOverlay ready={glReady && profile.loaded} onDone={() => setIntroDone(true)} /> : null}
+      {!introDone ? (
+        <IntroOverlay
+          active={brandDone}
+          ready={glReady && profile.loaded}
+          serverReady={profile.loaded && profile.account !== "loading" && (profile.account !== "online" || profile.runSessionReady)}
+          waking={profile.waking}
+          onDone={() => setIntroDone(true)}
+        />
+      ) : null}
+      {!brandDone ? <BrandIntro soundOn={profile.loaded ? profile.sound || profile.music : null} onDone={() => setBrandDone(true)} /> : null}
     </View>
   );
 }

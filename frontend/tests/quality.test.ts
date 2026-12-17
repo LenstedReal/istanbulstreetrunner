@@ -11,7 +11,9 @@ import {
   QUALITY_ORDER,
   resolveProfile,
   SAFE_CAPS,
+  targetFps,
 } from "@/src/game/quality/profiles";
+import { FramePacer } from "@/src/game/timestep";
 import { FpsMeter, initialScale, updateScale } from "@/src/game/quality/scale";
 
 test("profiles get lighter from ultra to verylow", () => {
@@ -23,7 +25,12 @@ test("profiles get lighter from ultra to verylow", () => {
     assert.ok(lo.viewDistance <= hi.viewDistance);
     assert.ok(lo.shadowMap <= hi.shadowMap);
   }
-  assert.equal(PROFILES.high.msaa, 0);
+  // 3.0.0: 4x MSAA on high and ultra, 2x on medium, none on the light profiles.
+  assert.equal(PROFILES.ultra.msaa, 4);
+  assert.equal(PROFILES.high.msaa, 4);
+  assert.equal(PROFILES.medium.msaa, 2);
+  assert.equal(PROFILES.low.msaa, 0);
+  assert.equal(PROFILES.verylow.msaa, 0);
 });
 
 test("settings parse safely and old shadow preference survives", () => {
@@ -83,4 +90,84 @@ test("adaptive scale drops on slow frames and recovers on fast ones", () => {
   assert.ok(Math.abs(m.fps - 60) < 0.01);
   m.add(5);
   assert.ok(Math.abs(m.fps - 60) < 0.01);
+});
+
+test("3.0.0: 90 FPS and anti-aliasing settings parse safely", () => {
+  assert.equal(DEFAULT_GRAPHICS.fps, 60);
+  assert.equal(DEFAULT_GRAPHICS.aa, "auto");
+  assert.equal(parseGraphics(JSON.stringify({ fps: 90 })).fps, 90);
+  assert.equal(parseGraphics(JSON.stringify({ fps: 120 })).fps, 60);
+  assert.equal(parseGraphics(JSON.stringify({ aa: 4 })).aa, 4);
+  assert.equal(parseGraphics(JSON.stringify({ aa: 0 })).aa, 0);
+  assert.equal(parseGraphics(JSON.stringify({ aa: 8 })).aa, "auto");
+  assert.equal(parseGraphics(JSON.stringify({ msaaUnsafe: true })).msaaUnsafe, true);
+  // 2.x saves have neither field.
+  const old = parseGraphics(JSON.stringify({ quality: "high", fps: 60, shadows: true, autoResolved: null, unsafe: [] }));
+  assert.equal(old.aa, "auto");
+  assert.equal(old.msaaUnsafe, false);
+});
+
+test("3.0.0: anti-aliasing choice, device limits and a failed self-test", () => {
+  const caps4 = { renderTarget: true, halfFloat: true, maxSamples: 4, maxTextureSize: 4096, maxAnisotropy: 8 };
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "high" }, caps4).msaa, 4);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "low", aa: 4 }, caps4).msaa, 4);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 0 }, caps4).msaa, 0);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 4 }, { ...caps4, maxSamples: 2 }).msaa, 2);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 4 }, SAFE_CAPS).msaa, 0);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 4, msaaUnsafe: true }, caps4).msaa, 0);
+});
+
+test("3.0.0: adaptive resolution never aims above the real screen rate", () => {
+  assert.equal(targetFps(90, 60), 60);
+  assert.equal(targetFps(90, 59.94), 60);
+  assert.equal(targetFps(90, 120), 90);
+  assert.equal(targetFps(90, 90.2), 90);
+  assert.equal(targetFps(60, 120), 60);
+  assert.equal(targetFps(30, 60), 30);
+  assert.equal(targetFps(90, 0), 90);
+});
+
+function pace(fps: number, hz: number, seconds: number) {
+  const p = new FramePacer();
+  const vsync = 1000 / hz;
+  let drawn = 0;
+  const n = Math.round(seconds * hz);
+  for (let i = 1; i <= n; i++) if (p.tick(i * vsync + (i % 3) * 0.3, fps)) drawn++;
+  return { rate: drawn / seconds, hz: p.displayHz };
+}
+
+test("3.0.0: frame pacer hits the cap on 60, 90, 120 and 144 Hz screens", () => {
+  const near = (a: number, b: number, tol: number) => assert.ok(Math.abs(a - b) <= tol, `${a} ~ ${b}`);
+  near(pace(90, 120, 10).rate, 90, 2); // the old pacing gave 60 here
+  near(pace(90, 90, 10).rate, 90, 1);
+  near(pace(90, 144, 10).rate, 90, 2);
+  near(pace(90, 60, 10).rate, 60, 1);
+  near(pace(60, 60, 10).rate, 60, 1);
+  near(pace(60, 120, 10).rate, 60, 1);
+  near(pace(60, 90, 10).rate, 60, 2);
+  near(pace(30, 60, 10).rate, 30, 1);
+  near(pace(30, 90, 10).rate, 30, 1);
+  near(pace(90, 120, 3).hz, 120, 2);
+  near(pace(90, 60, 3).hz, 60, 1);
+});
+
+test("3.0.0: a GPU-bound game does not make a 60 Hz screen look slower", () => {
+  const p = new FramePacer();
+  let t = 0;
+  for (let i = 0; i < 600; i++) {
+    t += 33.4; // every callback late: the game only manages 30 FPS
+    p.tick(t, 60);
+  }
+  assert.ok(p.displayHz >= 58.9, String(p.displayHz));
+});
+
+test("3.0.0: the refresh estimate follows a display mode change both ways", () => {
+  const p = new FramePacer();
+  let t = 0;
+  for (let i = 0; i < 300; i++) p.tick((t += 1000 / 60), 90);
+  assert.ok(Math.abs(p.displayHz - 60) < 1.5, String(p.displayHz));
+  for (let i = 0; i < 300; i++) p.tick((t += 1000 / 90), 90);
+  assert.ok(Math.abs(p.displayHz - 90) < 2, String(p.displayHz));
+  for (let i = 0; i < 1500; i++) p.tick((t += 1000 / 60), 90);
+  assert.ok(Math.abs(p.displayHz - 60) < 1.5, String(p.displayHz));
 });

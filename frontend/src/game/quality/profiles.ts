@@ -6,7 +6,11 @@
 
 export type QualityId = "ultra" | "high" | "medium" | "low" | "verylow";
 export type QualityPref = QualityId | "auto";
-export type FpsLimit = 30 | 60;
+export type FpsLimit = 30 | 60 | 90;
+export const FPS_CHOICES: FpsLimit[] = [30, 60, 90];
+/** Multisample anti-aliasing: "auto" follows the quality profile. */
+export type AaPref = "auto" | 0 | 2 | 4;
+export const AA_CHOICES: AaPref[] = ["auto", 0, 2, 4];
 
 export const QUALITY_ORDER: QualityId[] = ["verylow", "low", "medium", "high", "ultra"];
 
@@ -20,7 +24,11 @@ export interface QualityProfile {
   shadowMap: 0 | 1024 | 2048;
   /** "full": MSAA + bloom + grade; "grade": one colour/vignette pass; "none": plain upscale. */
   post: "full" | "grade" | "none";
-  /** Multisampling of the scene target. Off on "high": some Expo GL drivers fail to resolve it. */
+  /**
+   * Multisampling of the scene target. 3.0.0: on by default from "medium" up. A driver that
+   * fails to resolve it is caught by the engine's self-test, which drops only the MSAA (the
+   * post pipeline stays) and remembers it in GraphicsPrefs.msaaUnsafe.
+   */
   msaa: 0 | 2 | 4;
   bloomScale: 0 | 0.25 | 0.5;
   grain: boolean;
@@ -40,11 +48,11 @@ export const PROFILES: Record<QualityId, QualityProfile> = {
     fogStart: 70, viewDistance: 220, anisotropy: 8, particles: "full", detail: 2, defaultFps: 60,
   },
   high: {
-    id: "high", shortSide: 900, minScale: 0.6, shadowMap: 1024, post: "full", msaa: 0, bloomScale: 0.25, grain: false,
+    id: "high", shortSide: 900, minScale: 0.6, shadowMap: 1024, post: "full", msaa: 4, bloomScale: 0.25, grain: false,
     fogStart: 60, viewDistance: 190, anisotropy: 4, particles: "full", detail: 2, defaultFps: 60,
   },
   medium: {
-    id: "medium", shortSide: 720, minScale: 0.6, shadowMap: 1024, post: "grade", msaa: 0, bloomScale: 0, grain: false,
+    id: "medium", shortSide: 720, minScale: 0.6, shadowMap: 1024, post: "grade", msaa: 2, bloomScale: 0, grain: false,
     fogStart: 50, viewDistance: 170, anisotropy: 2, particles: "reduced", detail: 1, defaultFps: 60,
   },
   low: {
@@ -60,6 +68,10 @@ export const PROFILES: Record<QualityId, QualityProfile> = {
 export interface GraphicsPrefs {
   quality: QualityPref;
   fps: FpsLimit;
+  /** Anti-aliasing override ("auto" = the profile's value). */
+  aa: AaPref;
+  /** MSAA failed the self-test on this device: never use it again. */
+  msaaUnsafe: boolean;
   /** User override: false forces shadows off whatever the profile says. */
   shadows: boolean;
   /** Result of the automatic benchmark, kept between launches. */
@@ -68,7 +80,7 @@ export interface GraphicsPrefs {
   unsafe: QualityId[];
 }
 
-export const DEFAULT_GRAPHICS: GraphicsPrefs = { quality: "auto", fps: 60, shadows: true, autoResolved: null, unsafe: [] };
+export const DEFAULT_GRAPHICS: GraphicsPrefs = { quality: "auto", fps: 60, aa: "auto", msaaUnsafe: false, shadows: true, autoResolved: null, unsafe: [] };
 
 export interface DeviceCaps {
   /** A render target can be drawn and sampled (needed for the internal resolution). */
@@ -93,7 +105,9 @@ export function parseGraphics(raw: string | null | undefined): GraphicsPrefs {
     const v = JSON.parse(raw) as Partial<GraphicsPrefs>;
     return {
       quality: v.quality === "auto" || isQuality(v.quality) ? v.quality : "auto",
-      fps: v.fps === 30 ? 30 : 60,
+      fps: v.fps === 30 ? 30 : v.fps === 90 ? 90 : 60,
+      aa: v.aa === 0 || v.aa === 2 || v.aa === 4 ? v.aa : "auto",
+      msaaUnsafe: v.msaaUnsafe === true,
       shadows: v.shadows !== false,
       autoResolved: isQuality(v.autoResolved) ? v.autoResolved : null,
       unsafe: Array.isArray(v.unsafe) ? v.unsafe.filter(isQuality) : [],
@@ -129,6 +143,8 @@ export function resolveProfile(prefs: GraphicsPrefs, caps: DeviceCaps): QualityP
   const base = PROFILES[effectiveQuality(prefs)];
   const p: QualityProfile = { ...base };
   if (!prefs.shadows) p.shadowMap = 0;
+  if (prefs.aa !== "auto") p.msaa = prefs.aa;
+  if (prefs.msaaUnsafe) p.msaa = 0;
   if (!caps.renderTarget) {
     // Without render targets the scene is drawn straight to the screen at full size: keep it light.
     p.post = "none";
@@ -153,4 +169,15 @@ export function internalSize(screenW: number, screenH: number, profile: QualityP
   const s = Math.max(profile.minScale, Math.min(1, scale));
   const ratio = Math.max(0.2, cap * s);
   return { w: Math.max(1, Math.round(screenW * ratio)), h: Math.max(1, Math.round(screenH * ratio)), ratio };
+}
+
+/**
+ * Frame rate the adaptive resolution should aim for: the user's cap, but never above what
+ * the display actually refreshes at (a 90 FPS cap on a 60 Hz screen must not lower the
+ * resolution because frames "only" arrive every 16.7 ms).
+ */
+export function targetFps(cap: FpsLimit, displayHz: number): number {
+  if (!(displayHz > 0)) return cap;
+  // Displays report 59.94, 89.9, 120.0 …: round to whole hertz.
+  return Math.max(24, Math.min(cap, Math.round(displayHz)));
 }

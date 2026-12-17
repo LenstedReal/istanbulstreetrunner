@@ -28,12 +28,12 @@ import {
 import { DISTRICTS, type DistrictId } from "./districts";
 import { OBSTACLE_DEFS, ObjectFactory, type ObstacleDef, type ObstacleKind, type PowerupKind } from "./objects";
 import { levelTuning, planRow, type Lane } from "./patterns";
-import { internalSize, type DeviceCaps, type QualityProfile, PROFILES } from "./quality/profiles";
+import { internalSize, targetFps, type DeviceCaps, type FpsLimit, type QualityProfile, PROFILES } from "./quality/profiles";
 import { FpsMeter, initialScale, updateScale, type ScaleState } from "./quality/scale";
 import { centerPixelLooksDrawn, POST_SHADER_MARK, probeCaps, RenderPipeline, type PostParams } from "./render/pipeline";
 import { createRng, randomSeed, type Rng } from "./rng";
 import { DEFAULT_LOOK, Runner } from "./runner";
-import { plan as planSteps, skipFrame, STEP } from "./timestep";
+import { FramePacer, plan as planSteps, STEP } from "./timestep";
 import { CityWorld } from "./world";
 
 export type GameInput = "left" | "right" | "jump" | "roll";
@@ -81,12 +81,12 @@ export interface EngineCallbacks {
   /** Average FPS of the first seconds of a run (automatic quality). */
   onBenchmark?: (fps: number) => void;
   /** The post-processing pipeline failed its self-test and the engine fell back. */
-  onGraphicsFallback?: (reason: "pipeline") => void;
+  onGraphicsFallback?: (reason: "pipeline" | "msaa") => void;
 }
 
 export interface EngineOptions {
   profile: QualityProfile;
-  fps: 30 | 60;
+  fps: FpsLimit;
   look?: RunnerLook;
   benchmark?: boolean;
 }
@@ -135,6 +135,21 @@ interface Sparkle {
 }
 
 const MAX_COINS = 220;
+/** Clearance (m) between a pick-up or coin and an obstacle in the same lane. */
+const PICKUP_CLEARANCE = 2.5;
+const COIN_CLEARANCE = 0.7;
+/** Distance an oncoming tram/bus still travels after it starts moving, plus its length. */
+const MOVER_SWEEP = 12;
+
+/** Keep the items for which `keep` is true, in place (no new array per simulation step). */
+function compact<T>(list: T[], keep: (item: T) => boolean): void {
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (keep(item)) list[n++] = item;
+  }
+  list.length = n;
+}
 const MOVE_ACTIVATION = 32;
 const STUMBLE_TIME = 8;
 const WINGS_HEIGHT = 5.6;
@@ -145,6 +160,8 @@ const WINGS_HEIGHT = 5.6;
 let sessionShadowMode: boolean | null = null;
 /** The pipeline failed its self-test in this process: render straight to the screen. */
 let pipelineBroken = false;
+/** MSAA failed in this process: the pipeline is rebuilt without it before giving up on post. */
+let msaaBroken = false;
 
 export function getSessionShadowMode(preference: boolean): boolean {
   if (sessionShadowMode === null) sessionShadowMode = preference;
@@ -170,7 +187,9 @@ export class RunnerEngine {
   private gull: { group: THREE.Group; wingL: THREE.Object3D; wingR: THREE.Object3D };
   private coinMesh: THREE.InstancedMesh;
   private profile: QualityProfile;
-  private fpsCap: 30 | 60;
+  private fpsCap: FpsLimit;
+  private pacer = new FramePacer();
+  private shadowFrame = 0;
 
   private phase: Phase = "idle";
   private raf = 0;
@@ -180,7 +199,6 @@ export class RunnerEngine {
   private clock = 0;
   private hudAcc = 0;
   private disposed = false;
-  private lastIdleFrame = -Infinity;
   private scaleState: ScaleState = initialScale();
   private bench: FpsMeter | null = null;
   private selfTestFrames = 0;
@@ -218,7 +236,12 @@ export class RunnerEngine {
   private powerup: { kind: TimedPowerup; remaining: number; total: number } | null = null;
   private stumbleT = 0;
   private landing = 0;
+  private lastPowerupKind: PowerupKind | null = null;
   private nextRowZ = FIRST_ROW_Z;
+  /** Positions drawn this frame: the simulation runs in fixed steps, the picture between them. */
+  private rpx = 0;
+  private rpy = 0;
+  private rpz = 0;
   private stats: RunStats = { jumps: 0, rolls: 0, powerups: 0 };
   private seenKinds = new Set<ObstacleKind>();
   private tokenAt: number | null = null;
@@ -336,7 +359,7 @@ export class RunnerEngine {
     this.camera.aspect = this.screenW / this.screenH;
     this.camera.updateProjectionMatrix();
     this.lastTime = 0;
-    this.lastIdleFrame = -Infinity;
+    this.pacer.reset();
     try {
       previousPipeline?.dispose();
     } catch {
@@ -414,7 +437,7 @@ export class RunnerEngine {
     if (pipelineBroken || !this.caps.renderTarget) return;
     try {
       const size = internalSize(this.screenW, this.screenH, this.profile, this.scaleState.scale);
-      this.pipeline = new RenderPipeline(this.renderer, size.w, size.h, { profile: this.profile, caps: this.caps });
+      this.pipeline = new RenderPipeline(this.renderer, size.w, size.h, { profile: this.profile, caps: this.caps, noMsaa: msaaBroken });
       this.selfTestFrames = 0;
     } catch (error) {
       console.warn("[gfx] pipeline unavailable", error);
@@ -440,6 +463,7 @@ export class RunnerEngine {
     if (this.pipeline && this.shaderFailed) {
       this.fallBackToDirect();
     }
+    this.throttleShadows();
     if (this.pipeline) {
       this.post.flash = this.flash;
       this.post.flashColor.copy(this.flashColor);
@@ -472,7 +496,42 @@ export class RunnerEngine {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /**
+   * 3.0.0: above 60 FPS the shadow map is redrawn on 2 of every 3 frames (about 60 times a
+   * second at 90 FPS). The shadow pass draws the whole street a second time, so this is the
+   * cheapest way to make room for 90 FPS; a one-frame-old shadow (11 ms) is not visible.
+   * At 60 FPS and below, and outside a run, it is redrawn every frame as before.
+   */
+  private throttleShadows() {
+    const sm = this.renderer.shadowMap;
+    if (!sm.enabled) return;
+    const fast = this.phase === "running" && this.fpsCap > 60 && this.displayHz > 75;
+    if (!fast) {
+      sm.autoUpdate = true;
+      return;
+    }
+    sm.autoUpdate = false;
+    this.shadowFrame = (this.shadowFrame + 1) % 3;
+    if (this.shadowFrame !== 2) sm.needsUpdate = true;
+  }
+
   private fallBackToDirect() {
+    // 3.0.0: a driver that cannot resolve multisampled targets is the usual cause. Try the
+    // same pipeline without MSAA once (the picture keeps tone mapping and bloom); only if
+    // that fails too is the scene drawn straight to the screen.
+    if (this.pipeline && this.pipeline.msaa > 0 && !msaaBroken && !this.shaderFailed) {
+      msaaBroken = true;
+      try {
+        this.pipeline.dispose();
+      } catch {
+        /* ignore */
+      }
+      this.pipeline = null;
+      this.renderer.setRenderTarget(null);
+      this.buildPipeline();
+      this.cb.onGraphicsFallback?.("msaa");
+      if (this.pipeline) return;
+    }
     try {
       this.pipeline?.dispose();
     } catch {
@@ -503,8 +562,21 @@ export class RunnerEngine {
     }
   }
 
-  setFpsCap(fps: 30 | 60) {
+  setFpsCap(fps: FpsLimit) {
+    if (fps === this.fpsCap) return;
     this.fpsCap = fps;
+    this.pacer.reset();
+    // The old budget does not apply to the new target: let the resolution settle again.
+    this.scaleState = { ...this.scaleState, slowFor: 0, fastFor: 0, avgMs: 0 };
+  }
+
+  /**
+   * Display refresh in Hz as measured from the frame callbacks (0 until known). Measured, not
+   * taken from the OS: a phone may ignore the request for a 90 Hz mode, and a 90 FPS target on
+   * a screen that really runs at 60 Hz would keep lowering the resolution for nothing.
+   */
+  get displayHz(): number {
+    return this.pacer.displayHz;
   }
 
   private applyDistrictLight() {
@@ -727,6 +799,7 @@ export class RunnerEngine {
     this.powerup = null;
     this.stumbleT = 0;
     this.landing = 0;
+    this.lastPowerupKind = null;
     this.stats = { jumps: 0, rolls: 0, powerups: 0 };
     this.seenKinds.clear();
     this.tokenAt = null;
@@ -735,6 +808,7 @@ export class RunnerEngine {
     this.nextRowZ = FIRST_ROW_Z;
     this.runner.setShield(false);
     this.runner.group.position.set(0, 0, 0);
+    this.rpx = this.rpy = this.rpz = 0;
     this.gull.group.visible = false;
     this.world.reset();
     this.syncCoins();
@@ -748,16 +822,12 @@ export class RunnerEngine {
     const keepGoing = () => {
       if (this.phase === "running" || this.phase === "crashing" || this.phase === "idle") this.raf = requestAnimationFrame(this.loop);
     };
-    // The menu scene stays animated at about 30 FPS to save battery.
-    if (this.phase === "idle" && time - this.lastIdleFrame < 1000 / 30) {
-      this.raf = requestAnimationFrame(this.loop);
-      return;
-    }
-    if (this.phase !== "idle" && this.lastRender && skipFrame(time - this.lastRender, this.fpsCap)) {
+    // The menu scene stays animated at about 30 FPS to save battery; runs use the chosen cap.
+    // The pacer sees every refresh (also the skipped ones) to measure the display rate.
+    if (!this.pacer.tick(time, this.phase === "idle" ? 30 : this.fpsCap)) {
       keepGoing();
       return;
     }
-    if (this.phase === "idle") this.lastIdleFrame = time;
     const dtRaw = this.lastTime ? (time - this.lastTime) / 1000 : 1 / 60;
     this.lastTime = time;
     const frameMs = this.lastRender ? time - this.lastRender : 16.7;
@@ -776,6 +846,7 @@ export class RunnerEngine {
         this.cb.onCrash(this.result());
       }
     }
+    this.renderPositions();
     this.clock += dt;
     if (this.invulnerable > 0) this.invulnerable -= dt;
     this.runner.group.visible = this.invulnerable <= 0 || Math.floor(this.clock * 12) % 2 === 0;
@@ -799,7 +870,7 @@ export class RunnerEngine {
     });
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.flash = Math.max(0, this.flash - dt * 2.2);
-    this.world.update(this.pz);
+    this.world.update(this.rpz);
     this.updateCamera(dt, false);
     this.syncCoins();
 
@@ -807,6 +878,20 @@ export class RunnerEngine {
     this.gl.endFrameEXP?.();
     keepGoing();
   };
+
+  /**
+   * The simulation moves in 1/120 s steps, so one frame may hold 1, 2 or 3 of them. Drawing
+   * exactly the last step makes the runner and camera move in uneven jumps at high speed; the
+   * time left in the accumulator is used to draw where they are now (forward along the road
+   * and along the jump arc; sideways the lane lerp is already smooth).
+   */
+  private renderPositions() {
+    const lead = this.phase === "running" ? Math.min(this.acc, STEP) : 0;
+    this.rpx = this.px;
+    this.rpz = this.pz - this.speed * lead;
+    this.rpy = this.jumping ? Math.max(0, this.py + this.vy * lead) : this.py;
+    this.runner.group.position.set(this.rpx, this.rpy, this.rpz);
+  }
 
   /** Dynamic resolution and the one-off automatic quality benchmark. */
   private adapt(frameMs: number, dtRaw: number) {
@@ -819,7 +904,7 @@ export class RunnerEngine {
       }
     }
     if (!this.pipeline) return;
-    const next = updateScale(this.scaleState, frameMs, this.fpsCap, this.profile.minScale);
+    const next = updateScale(this.scaleState, frameMs, targetFps(this.fpsCap, this.displayHz), this.profile.minScale);
     const changed = next.scale !== this.scaleState.scale;
     this.scaleState = next;
     if (changed) {
@@ -930,13 +1015,13 @@ export class RunnerEngine {
       ly = 1.1;
       lz = this.pz - 4;
     } else {
-      const high = this.py > 2 ? (this.py - 2) * 0.7 : 0;
-      tx = this.px * 0.45;
-      ty = 4.3 + this.py * 0.25 + high;
-      tz = this.pz + 8.3 + high * 0.4;
-      lx = this.px * 0.3;
+      const high = this.rpy > 2 ? (this.rpy - 2) * 0.7 : 0;
+      tx = this.rpx * 0.45;
+      ty = 4.3 + this.rpy * 0.25 + high;
+      tz = this.rpz + 8.3 + high * 0.4;
+      lx = this.rpx * 0.3;
       ly = 1.2 + high * 0.8;
-      lz = this.pz - 12;
+      lz = this.rpz - 12;
     }
     const k = snap ? 1 : Math.min(1, 9 * dt);
     cam.position.x += (tx - cam.position.x) * k;
@@ -948,18 +1033,20 @@ export class RunnerEngine {
     }
     cam.lookAt(lx, ly, lz);
     const [sx, sy, sz] = DISTRICTS[this.district].sun.dir;
-    this.sun.position.set(this.px + sx, sy, this.pz + sz);
-    this.sun.target.position.set(this.px, 0, this.pz - 14);
+    this.sun.position.set(this.rpx + sx, sy, this.rpz + sz);
+    this.sun.target.position.set(this.rpx, 0, this.rpz - 14);
     this.sun.target.updateMatrixWorld();
   }
 
   // -------------------------------------------------------------- spawning
   private difficulty() {
-    return Math.min(1, (this.distance + this.distanceOffset) / 1600);
+    // 3.0.0: full density at 1250 m instead of 1600 m (about 30 % sooner).
+    return Math.min(1, (this.distance + this.distanceOffset) / 1250);
   }
 
   private rowGap() {
-    return 31 - this.difficulty() * 13 + this.rng.range(-2, 3);
+    // Never closer than 16 m: a jump at top speed must be able to land between two rows.
+    return Math.max(16, 29 - this.difficulty() * 12 + this.rng.range(-2, 2));
   }
 
   private spawnAhead() {
@@ -972,15 +1059,15 @@ export class RunnerEngine {
 
   private despawnBehind() {
     const limit = this.pz + DESPAWN_BEHIND;
-    this.obstacles = this.obstacles.filter((o) => {
+    compact(this.obstacles, (o) => {
       if (o.z - o.def.halfD > limit) {
         this.release(o.def.kind, o.group);
         return false;
       }
       return true;
     });
-    this.coinList = this.coinList.filter((c) => c.z <= limit);
-    this.pickups = this.pickups.filter((p) => {
+    compact(this.coinList, (c) => c.z <= limit);
+    compact(this.pickups, (p) => {
       if (p.group.position.z > limit) {
         this.release(p.kind, p.group);
         return false;
@@ -997,30 +1084,86 @@ export class RunnerEngine {
       else this.coinLine(c.lane, z, c.y);
     }
     const freeLane = row.freeLane;
-    if (this.distance > 120 && this.rng.chance(0.13)) {
-      const kinds: PowerupKind[] = ["magnet", "x2"];
-      if (!this.shield) kinds.push("shield");
-      if (this.distance > 250) kinds.push("wings");
-      if (this.distance > 400) kinds.push("carpet");
-      this.placePickup(this.rng.pick(kinds), freeLane, z - 9, 1.1);
+    // Pick-ups only where the runner can reach them: not while flying above the street (they
+    // would pass underneath) and never into a lane an obstacle or an oncoming tram/bus covers.
+    const airborne = this.powerup?.kind === "wings";
+    if (!airborne && this.distance > 120 && this.rng.chance(0.13)) {
+      const kind = this.nextPowerupKind();
+      const lane = kind ? this.pickupLane(freeLane, z - 9) : null;
+      if (kind && lane !== null) this.placePickup(kind, lane, z - 9, 1.1);
     }
     if (this.distance >= this.nextKeyAt) this.keyPending = true;
-    if (this.keyPending) {
-      this.keyPending = false;
-      this.nextKeyAt = this.distance + this.rng.range(1500, 2500);
-      this.placePickup("key", freeLane, z + 22, 1.2);
+    if (this.keyPending && !airborne) {
+      const lane = this.pickupLane(freeLane, z - 6);
+      if (lane !== null) {
+        this.keyPending = false;
+        this.nextKeyAt = this.distance + this.rng.range(1500, 2500);
+        this.placePickup("key", lane, z - 6, 1.2);
+      }
     }
-    if (this.tokenAt !== null && !this.tokenSpawned && this.distance + SPAWN_AHEAD >= this.tokenAt) {
-      this.tokenSpawned = true;
-      this.placePickup("token", freeLane, z + 12, 1.3);
+    if (this.tokenAt !== null && !this.tokenSpawned && !airborne && this.distance + SPAWN_AHEAD >= this.tokenAt) {
+      const lane = this.pickupLane(freeLane, z - 12);
+      if (lane !== null) {
+        this.tokenSpawned = true;
+        this.placePickup("token", lane, z - 12, 1.3);
+      }
     }
+  }
+
+  /**
+   * The power-up worth offering now, or null. A timed power-up never replaces one that is
+   * running (that would waste it), the same kind is never offered twice in a row, the shield
+   * only when the runner has none, and the stronger ones only further into the run.
+   */
+  private nextPowerupKind(): PowerupKind | null {
+    const kinds: PowerupKind[] = [];
+    if (!this.powerup) {
+      kinds.push("magnet", "x2");
+      if (this.distance > 250) kinds.push("wings");
+      if (this.distance > 400) kinds.push("carpet");
+    }
+    if (!this.shield) kinds.push("shield");
+    const options = kinds.filter((k) => k !== this.lastPowerupKind);
+    const list = options.length ? options : kinds;
+    if (!list.length) return null;
+    const kind = this.rng.pick(list);
+    this.lastPowerupKind = kind;
+    return kind;
+  }
+
+  /** True when nothing in `lane` covers `z` now or will sweep over it (oncoming vehicles). */
+  private laneClear(lane: Lane, z: number, clearance: number): boolean {
+    for (const o of this.obstacles) {
+      if (o.lane !== lane) continue;
+      if (o.def.motion === "oncoming") {
+        // Further away than the item (or overlapping it): it will drive through it.
+        if (o.z - o.def.halfD - clearance < z) return false;
+      } else if (Math.abs(o.z - z) < o.def.halfD + clearance) return false;
+    }
+    return true;
+  }
+
+  /** The row's free lane if it is clear at `z`, else another clear lane, else null. */
+  private pickupLane(preferred: Lane, z: number): Lane | null {
+    if (this.laneClear(preferred, z, PICKUP_CLEARANCE)) return preferred;
+    for (const lane of this.rng.shuffle<Lane>([-1, 0, 1])) {
+      if (lane !== preferred && this.laneClear(lane, z, PICKUP_CLEARANCE)) return lane;
+    }
+    return null;
   }
 
   private coinLine(lane: Lane, rowZ: number, y = 0.65) {
-    for (let i = 0; i < 5; i++) this.placeCoin(lane * LANE_W, y, rowZ + 15 - i * 2.4);
+    for (let i = 0; i < 5; i++) {
+      const z = rowZ + 15 - i * 2.4;
+      if (this.laneClear(lane, z, COIN_CLEARANCE)) this.placeCoin(lane * LANE_W, y, z);
+    }
   }
 
   private coinArc(lane: Lane, rowZ: number) {
+    // The arc rises over a low obstacle in its own lane; only a tall one or a vehicle blocks it.
+    for (const o of this.obstacles) {
+      if (o.lane === lane && o.def.passage !== "low" && Math.abs(o.z - rowZ) < o.def.halfD + 4.5) return;
+    }
     for (let i = 0; i < 5; i++) {
       const k = (i - 2) / 2;
       this.placeCoin(lane * LANE_W, 0.7 + 1.35 * (1 - k * k), rowZ + k * 4.2);
@@ -1053,7 +1196,35 @@ export class RunnerEngine {
     const x = lane * LANE_W;
     group.position.set(x, 0, z);
     group.rotation.set(0, 0, 0);
-    this.obstacles.push({ def: OBSTACLE_DEFS[kind], group, x, z, lane, seen: false, phase: this.rng.range(0, 6) });
+    const def = OBSTACLE_DEFS[kind];
+    this.obstacles.push({ def, group, x, z, lane, seen: false, phase: this.rng.range(0, 6) });
+    if (def.motion === "oncoming") this.clearSweep(lane, z - def.halfD, z + def.halfD + MOVER_SWEEP);
+  }
+
+  /**
+   * An oncoming tram or bus drives toward the runner: coins and power-ups already in its lane
+   * within its path would be swallowed by it. Coins and power-ups there are removed; a key or a
+   * ferry token moves to a clear lane instead (or is removed and spawned again later).
+   */
+  private clearSweep(lane: Lane, zFar: number, zNear: number) {
+    const x = lane * LANE_W;
+    compact(this.coinList, (c) => !(Math.abs(c.x - x) < 0.5 && c.z > zFar && c.z < zNear));
+    compact(this.pickups, (p) => {
+      const pos = p.group.position;
+      if (Math.abs(pos.x - x) > 0.5 || pos.z <= zFar || pos.z >= zNear) return true;
+      if (p.kind === "key" || p.kind === "token") {
+        for (const other of [-1, 0, 1] as Lane[]) {
+          if (other !== lane && this.laneClear(other, pos.z, PICKUP_CLEARANCE)) {
+            pos.x = other * LANE_W;
+            return true;
+          }
+        }
+        if (p.kind === "key") this.keyPending = true;
+        else this.tokenSpawned = false;
+      }
+      this.release(p.kind, p.group);
+      return false;
+    });
   }
 
   private placeCoin(x: number, y: number, z: number) {
@@ -1155,7 +1326,7 @@ export class RunnerEngine {
 
   private animateSparkles(dt: number) {
     if (this.sparkles.length === 0) return;
-    this.sparkles = this.sparkles.filter((s) => {
+    compact(this.sparkles, (s) => {
       s.life -= dt;
       if (s.life <= 0) {
         s.mesh.visible = false;
@@ -1176,7 +1347,7 @@ export class RunnerEngine {
     const magnet = this.powerup?.kind === "magnet";
     const cy = this.py + 0.9;
     const ph = this.rolling ? ROLL_H : PLAYER_H;
-    this.coinList = this.coinList.filter((c) => {
+    compact(this.coinList, (c) => {
       const dz = c.z - this.pz;
       if (magnet && dz > -1 && dz < MAGNET_RANGE && Math.abs(c.x - this.px) < 6) {
         c.attracted = true;
@@ -1197,7 +1368,7 @@ export class RunnerEngine {
   }
 
   private collectPickups() {
-    this.pickups = this.pickups.filter((p) => {
+    compact(this.pickups, (p) => {
       const pos = p.group.position;
       if (!(Math.abs(pos.z - this.pz) < 1.0 && Math.abs(pos.x - this.px) < 1.0 && pos.y < this.py + PLAYER_H + 0.6 && pos.y > this.py - 0.6)) return true;
       if (p.kind === "key") {

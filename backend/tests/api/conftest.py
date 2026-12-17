@@ -27,6 +27,8 @@ def make_client():
             allowed_origins=(),
             rate_limit_enabled=rate_limit,
             presence_enabled=presence,
+            # No RevenueCat in CI: allow the welcome pack without the store check here only.
+            welcome_unverified=True,
         )
         client = TestClient(create_app(settings))
         client.__enter__()

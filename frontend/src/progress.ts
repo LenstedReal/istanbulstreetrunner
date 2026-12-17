@@ -8,13 +8,19 @@ export interface LevelGoal {
   coins: number;
 }
 
-/** Goals grow with every district. */
+/** Goals grow with every district. 3.0.0: about a third higher than 2.x; districts already
+ *  completed stay completed (only new attempts use these numbers). */
 export const GOALS: Record<DistrictId, LevelGoal> = {
-  istiklal: { distance: 600, coins: 40 },
-  galata: { distance: 900, coins: 70 },
-  eminonu: { distance: 1200, coins: 100 },
-  bridge: { distance: 1500, coins: 130 },
-  bosphorus: { distance: 2000, coins: 170 },
+  istiklal: { distance: 800, coins: 55 },
+  galata: { distance: 1200, coins: 95 },
+  eminonu: { distance: 1600, coins: 135 },
+  bridge: { distance: 2000, coins: 175 },
+  bosphorus: { distance: 2650, coins: 225 },
+  balat: { distance: 3300, coins: 280 },
+  kadikoy: { distance: 4000, coins: 340 },
+  uskudar: { distance: 4700, coins: 400 },
+  sultanahmet: { distance: 5500, coins: 460 },
+  rumelihisari: { distance: 6300, coins: 530 },
 };
 
 export interface BestRun {
@@ -51,7 +57,10 @@ export function parseProgress(raw: string | null | undefined): Progress {
   try {
     const v = JSON.parse(raw) as Partial<Progress> & { tokens?: unknown };
     if (!v || typeof v !== "object") return fresh();
-    const unlocked = DISTRICT_ORDER.filter((d) => d === "istiklal" || (Array.isArray(v.unlocked) && v.unlocked.includes(d)));
+    const rawDone = Array.isArray(v.done) ? v.done : [];
+    // A district opens when it was opened before or the one before it is completed; so a player
+    // who finished Boğaz in 2.x finds Balat (new in 3.0.0) open.
+    const unlocked = DISTRICT_ORDER.filter((d, i) => d === "istiklal" || (Array.isArray(v.unlocked) && v.unlocked.includes(d)) || (i > 0 && rawDone.includes(DISTRICT_ORDER[i - 1])));
     // A district is done when its goal was met; older saves only know that the next one opened.
     const done = DISTRICT_ORDER.filter((d) => {
       if (Array.isArray(v.done) && v.done.includes(d)) return true;

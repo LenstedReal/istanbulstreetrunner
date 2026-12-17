@@ -1,59 +1,36 @@
-// Launch contest (2.0.6): the card above the world leaderboard. Pure helpers so the unit
-// tests can run them; the screen only formats what comes out of here.
-import type { ContestOut, ContestWinner } from "@/src/api";
+// iPhone 17 Pro Max contest: cancelled permanently in 3.0.0. What is left here is pure (the
+// unit tests run it): whether the short cancellation card shows, and whether the one-time
+// "Okudum, anladım" notice is still due. The server decides; the phone's clock never does.
+import type { ContestOut } from "@/src/api";
 import { LEGAL_BASE_URL } from "@/src/legal/base";
 
-/** The rules page on the game site (Turkish, with an English summary). */
+/** The rules page on the game site; it now opens with the cancellation notice. */
 export const CONTEST_RULES_URL = `${LEGAL_BASE_URL}/yarisma.html`;
 
-/** Share of the goal reached, 0..1, for the green progress line. */
-export function contestProgress(count: number, goal: number): number {
-  if (!Number.isFinite(count) || !Number.isFinite(goal) || goal <= 0) return 0;
-  return Math.max(0, Math.min(1, count / goal));
+export const CONTEST_CANCELLED = "cancelled_permanently";
+
+/** The id the account stores on the server when the player taps "Okudum, anladım". */
+export const CONTEST_NOTICE_ID = "contest_cancel_3.0.0";
+
+/** The cancellation card above the world list: only while the server reports the contest as
+ *  cancelled AND still wants the card shown. Loading, offline or anything else: no card, and
+ *  never an active contest card (3.0.0 has none). */
+export function contestCancelCardVisible(info: Pick<ContestOut, "status" | "tab_visible"> | undefined): boolean {
+  return !!info && info.status === CONTEST_CANCELLED && info.tab_visible === true;
 }
 
-export type ContestState =
-  | { kind: "before"; remaining: number }
-  | { kind: "live"; endsAt: number | null }
-  | { kind: "ended"; endsAt: number | null };
-
-/** What the card says. The server decides the phase; this only reads it safely. */
-export function contestState(info: Pick<ContestOut, "phase" | "count" | "goal" | "ends_at">): ContestState {
-  const endsMs = info.ends_at ? Date.parse(info.ends_at) : NaN;
-  const endsAt = Number.isFinite(endsMs) ? endsMs : null;
-  if (info.phase === "ended") return { kind: "ended", endsAt };
-  if (info.phase === "live") return { kind: "live", endsAt };
-  return { kind: "before", remaining: Math.max(0, info.goal - info.count) };
+export interface NoticeInput {
+  /** The player may see contest content at all (13+, age known). */
+  allowed: boolean;
+  /** "Okudum, anladım" was tapped on this phone. */
+  localAck: boolean;
+  /** Notices the account acknowledged on any device (null: no online account / not loaded). */
+  serverAcks: readonly string[] | null;
 }
 
-/** How long after the end the winner still sees the claim panel (the rules give 14 days to write). */
-export const WINNER_PANEL_DAYS = 30;
-
-/** Whether the contest shows at all. After the announced end the card and the tab vanish
- *  for everyone (the game looks like it did before the contest); only the winner keeps a
- *  small claim panel for a while. Unknown data (still loading) counts as visible so the
- *  tab does not flicker in the usual, running case. */
-export function contestVisible(info: Pick<ContestOut, "enabled" | "phase" | "ends_at" | "winner"> | undefined, now = Date.now()): boolean {
-  if (!info) return true;
-  if (!info.enabled) return false;
-  if (info.phase !== "ended") return true;
-  if (!info.winner?.is_me) return false;
-  const endsMs = info.ends_at ? Date.parse(info.ends_at) : NaN;
-  return !Number.isFinite(endsMs) || now < endsMs + WINNER_PANEL_DAYS * 24 * 3600 * 1000;
-}
-
-/** Where the winner writes to claim the prize (same address as the legal pages). */
-export const CONTEST_CONTACT_EMAIL = "contact.istanbulrunner@proton.me";
-
-/** The e-mail the winner's "Write to us" button opens: subject and body carry the claim
- *  code and nickname so the owner can match the message to the decided winner. The
- *  player adds name and address themselves; the game never stores them. */
-export function claimMailto(winner: Pick<ContestWinner, "nickname" | "claim_code">, lang: "tr" | "en"): string {
-  const code = winner.claim_code ?? "";
-  const subject = lang === "tr" ? `iPhone 17 Pro Max yarışması – talep kodu ${code}` : `iPhone 17 Pro Max contest – claim code ${code}`;
-  const body =
-    lang === "tr"
-      ? `Merhaba,\n\nYarışmayı kazandım.\nTakma adım: ${winner.nickname}\nTalep kodum: ${code}\n\nAd Soyad:\nTeslimat adresi:\nTelefon:\n`
-      : `Hello,\n\nI won the contest.\nNickname: ${winner.nickname}\nClaim code: ${code}\n\nFull name:\nDelivery address:\nPhone:\n`;
-  return `mailto:${CONTEST_CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+/** Whether the one-time cancellation notice is still due. The text ships inside the app, so it
+ *  shows offline as well; an acknowledgement on this phone or on the account ends it. */
+export function contestNoticeDue({ allowed, localAck, serverAcks }: NoticeInput): boolean {
+  if (!allowed || localAck) return false;
+  return !(serverAcks ?? []).includes(CONTEST_NOTICE_ID);
 }

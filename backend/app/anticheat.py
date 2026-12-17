@@ -55,6 +55,20 @@ def check_run(report: RunReport, server_elapsed_s: float) -> list[str]:
     return reasons
 
 
+def too_early(duration_ms: int, server_elapsed_s: float) -> bool:
+    """The run is longer than its session has existed (3.0.0).
+
+    A phone that started a run while the free server was still waking gets its
+    session later and waits until the session covers the run. If a run still
+    arrives early (clock drift, a retry), it is refused with 425 and nothing is
+    stored or flagged, so the phone simply sends it again a little later.
+    Waiting gains a cheater nothing: the other checks are the same afterwards.
+    """
+    if server_elapsed_s > RUN_TTL_S:
+        return False  # expired runs are handled (and flagged) by finish_run
+    return max(0.0, duration_ms / 1000.0) > server_elapsed_s + CLIENT_TIME_SLACK_S
+
+
 def check_legacy(score: int, coins: int) -> list[str]:
     """Checks for the 1.0.x route, which only sends score and coins.
 

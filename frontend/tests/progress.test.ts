@@ -32,19 +32,36 @@ test("goals grow with every level and the last level completes without unlocking
     const b = GOALS[DISTRICT_ORDER[i]];
     assert.ok(b.distance > a.distance && b.coins > a.coins);
   }
-  const all = parseProgress(JSON.stringify({ current: "bosphorus", unlocked: DISTRICT_ORDER }));
-  const out = recordLevelRun(all, "bosphorus", 99999, 9999);
+  const all = parseProgress(JSON.stringify({ current: "rumelihisari", unlocked: DISTRICT_ORDER }));
+  const out = recordLevelRun(all, "rumelihisari", 99999, 9999);
   assert.equal(out.completed, true);
   assert.equal(out.unlocked, null);
-  assert.equal(out.progress.current, "bosphorus");
+  assert.equal(out.progress.current, "rumelihisari");
+});
+
+test("3.0.0: goals are about a third higher than 2.x, completed districts stay completed", () => {
+  const old = { istiklal: 600, galata: 900, eminonu: 1200, bridge: 1500, bosphorus: 2000 } as const;
+  for (const [id, d] of Object.entries(old)) {
+    const ratio = GOALS[id as keyof typeof old].distance / d;
+    assert.ok(ratio >= 1.25 && ratio <= 1.4, `${id} ${ratio}`);
+  }
+  // A 2.x player who finished Boğaz finds Balat open (it did not exist then).
+  const legacy = parseProgress(JSON.stringify({ current: "bosphorus", unlocked: ["istiklal", "galata", "eminonu", "bridge", "bosphorus"], done: ["istiklal", "galata", "eminonu", "bridge", "bosphorus"] }));
+  assert.ok(legacy.unlocked.includes("balat"));
+  assert.ok(!legacy.unlocked.includes("kadikoy"));
+  assert.equal(legacy.current, "bosphorus");
+  // One who had not finished it does not.
+  const mid = parseProgress(JSON.stringify({ current: "bosphorus", unlocked: ["istiklal", "galata", "eminonu", "bridge", "bosphorus"], done: ["istiklal", "galata", "eminonu", "bridge"] }));
+  assert.ok(!mid.unlocked.includes("balat"));
 });
 
 test("levels speed the game up and pack obstacles tighter", () => {
   const l0 = levelTuning(0);
   const l4 = levelTuning(4);
-  assert.ok(l4.startSpeed > l0.startSpeed && l4.startSpeed <= 32);
-  assert.ok(l4.distanceOffset > l0.distanceOffset);
-  assert.deepEqual(levelTuning(99), l4);
+  const l9 = levelTuning(9);
+  assert.ok(l4.startSpeed > l0.startSpeed && l9.startSpeed > l4.startSpeed && l9.startSpeed <= 32);
+  assert.ok(l4.distanceOffset > l0.distanceOffset && l9.distanceOffset >= l4.distanceOffset);
+  assert.deepEqual(levelTuning(99), l9);
   assert.deepEqual(levelTuning(-3), l0);
 });
 
@@ -67,10 +84,10 @@ test("progress merge never loses an opened district or a best run", () => {
 
 test("wardrobe: buy needs coins, equips and keeps defaults owned", () => {
   const w = parseWardrobe(null);
-  assert.equal(buy(w, "ece", 100), null);
-  const out = buy(w, "ece", 600);
+  assert.equal(buy(w, "ece", 1499), null);
+  const out = buy(w, "ece", 1500);
   assert.ok(out);
-  assert.equal(out.cost, 600);
+  assert.equal(out.cost, 1500);
   assert.equal(out.wardrobe.runner, "ece");
   assert.equal(buy(out.wardrobe, "ece", 10_000), null);
   const e = equip(out.wardrobe, "jacket-red");
@@ -81,6 +98,42 @@ test("wardrobe: buy needs coins, equips and keeps defaults owned", () => {
   assert.deepEqual(bad.owned, DEFAULT_WARDROBE.owned);
   assert.equal(bad.runner, "deniz");
   assert.equal(new Set(CATALOG.map((i) => i.id)).size, CATALOG.length);
+});
+
+test("wardrobe 3.0.0: runner prices, new items and backpacks", () => {
+  const price = (id: string) => CATALOG.find((i) => i.id === id)?.price;
+  assert.equal(price("ece"), 1500);
+  assert.equal(price("baris"), 2200);
+  assert.equal(price("lale"), 3000);
+  // Runner prices only go up along the list after the free one.
+  const runners = CATALOG.filter((i) => i.kind === "runner");
+  assert.equal(runners[0].price, 0);
+  for (let i = 1; i < runners.length; i++) assert.ok(runners[i].price > runners[i - 1].price, runners[i].id);
+  // Every item has a section and each kind has a free default that is owned from the start.
+  for (const kind of ["runner", "cap", "jacket", "shoes", "bag"] as const) {
+    const free = CATALOG.filter((i) => i.kind === kind && i.price === 0);
+    assert.equal(free.length, 1, kind);
+    assert.ok(DEFAULT_WARDROBE.owned.includes(free[0].id), kind);
+  }
+  assert.ok(CATALOG.filter((i) => i.isNew).length >= 20);
+  assert.ok(CATALOG.filter((i) => !i.isNew).every((i) => i.kind !== "bag"));
+});
+
+test("wardrobe: backpacks in old saves, buying and look", () => {
+  // A 2.x save has no bag field and no bag-blue: both come back as defaults.
+  const old = parseWardrobe(JSON.stringify({ owned: ["deniz", "ece"], runner: "ece", cap: null, jacket: null, shoes: null }));
+  assert.equal(old.bag, null);
+  assert.ok(old.owned.includes("bag-blue"));
+  assert.equal(old.runner, "ece");
+  assert.equal(lookOf(old).bag, CATALOG.find((i) => i.id === "ece")?.look?.bag);
+  const out = buy(old, "bag-red", 600);
+  assert.ok(out);
+  assert.equal(out.wardrobe.bag, "bag-red");
+  assert.equal(lookOf(out.wardrobe).bag, CATALOG.find((i) => i.id === "bag-red")?.color);
+  // A bag id in another slot is ignored.
+  const wrong = parseWardrobe(JSON.stringify({ owned: ["bag-red"], cap: "bag-red", bag: "cap-blue" }));
+  assert.equal(wrong.cap, null);
+  assert.equal(wrong.bag, null);
 });
 
 test("cloud save merge: fresh phone keeps the max, synced phone takes the server copy", () => {

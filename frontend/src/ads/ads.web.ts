@@ -13,6 +13,8 @@ export interface Ads {
   initialize: () => Promise<boolean>;
   /** Consent allows requesting ads (false until initialize() has run). */
   canRequestAds: () => boolean;
+  /** 3.0.0: Google's consent service could not be reached at all (no answer, not a "no"). */
+  consentUnavailable?: () => boolean;
   /** Show the "ad privacy options" entry in Settings (EEA/UK/CH and similar). */
   privacyOptionsRequired: () => boolean;
   showPrivacyOptions: () => Promise<void>;

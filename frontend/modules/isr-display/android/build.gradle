@@ -1,0 +1,17 @@
+// 3.0.0: lets Istanbul Street Runner ask Android for a 90 Hz+ display mode when the player
+// picks 90 FPS. Local Expo module, Android only, no third-party dependencies.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.isrdisplay'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.isrdisplay"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}

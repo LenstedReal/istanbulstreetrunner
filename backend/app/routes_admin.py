@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import moderation, security, services
+from . import moderation, revenuecat, security, services
 from .deps import client_ip, get_db, limit
 
 router = APIRouter(prefix="/api/v2/admin")
@@ -230,6 +230,17 @@ class ContestIn(BaseModel):
     enabled: bool | None = None
     # Forget a decided winner (only before the prize is handed over, e.g. after a disqualification).
     clear_winner: bool = False
+    # 3.0.0: until when (server time) the apps still show the tab after the cancellation.
+    tab_visible_until: datetime | None = None
+    clear_tab_visible_until: bool = False
+
+
+class ContestCancelIn(BaseModel):
+    """Permanent cancellation (3.0.0). `confirm` must be exactly CANCEL_PERMANENTLY."""
+
+    confirm: str
+    tab_visible_until: datetime | None = None
+    notice_version: str = Field(default="3.0.0", min_length=1, max_length=20)
 
 
 class ContestRunOut(BaseModel):
@@ -268,6 +279,11 @@ class ContestConfigOut(BaseModel):
     ends_at: datetime | None = None
     players: int
     phase: str
+    status: str = "active"
+    cancelled_at: datetime | None = None
+    tab_visible_until: datetime | None = None
+    tab_visible: bool = True
+    notice_version: str | None = None
     # Decided on the first contest request after the end; compare `claim_code` with the e-mail.
     winner: ContestWinnerOut | None = None
 
@@ -276,7 +292,8 @@ async def _contest_out(db, request: Request) -> ContestConfigOut:
     cfg = await services.contest_config(db)
     players = await db.players.count_documents(services.ACTIVE)
     total = int(cfg["count_override"]) if cfg.get("count_override") is not None else players
-    phase = services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at"))
+    cancelled = services.contest_cancelled(cfg)
+    phase = "cancelled" if cancelled else services.contest_phase(total, int(cfg["goal"]), cfg.get("ends_at"))
     rec = await services.decide_contest_winner(db, cfg) if phase == "ended" else None
     winner = None
     if rec:
@@ -315,6 +332,11 @@ async def _contest_out(db, request: Request) -> ContestConfigOut:
         ends_at=services.aware(cfg.get("ends_at")),
         players=players,
         phase=phase,
+        status=str(cfg.get("status") or "active"),
+        cancelled_at=services.aware(cfg.get("cancelled_at")),
+        tab_visible_until=services.aware(cfg.get("tab_visible_until")),
+        tab_visible=services.contest_tab_visible(cfg),
+        notice_version=cfg.get("notice_version"),
         winner=winner,
     )
 
@@ -344,9 +366,60 @@ async def set_contest(body: ContestIn, request: Request):
         changes["enabled"] = body.enabled
     if body.clear_winner or body.clear_ends_at:
         changes["winner"] = None
+    if body.clear_tab_visible_until:
+        changes["tab_visible_until"] = None
+    elif body.tab_visible_until is not None:
+        changes["tab_visible_until"] = services.aware(body.tab_visible_until)
     await services.set_contest_config(db, changes)
     # The public endpoint caches the player count and the "still accepting runs" answer for a minute.
     request.app.state.contest_count = None
     request.app.state.contest_accepts = None
     await services.audit(db, "admin_contest", **{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in changes.items()})
     return await _contest_out(db, request)
+
+
+@router.post("/contest/cancel", response_model=ContestConfigOut)
+async def cancel_contest(body: ContestCancelIn, request: Request):
+    """3.0.0: cancel the contest permanently. Idempotent, deletes no record."""
+    _require_admin(request)
+    if body.confirm != "CANCEL_PERMANENTLY":
+        raise HTTPException(400, "confirm must be CANCEL_PERMANENTLY")
+    db = get_db(request)
+    until = services.aware(body.tab_visible_until) if body.tab_visible_until else None
+    await services.cancel_contest(db, until, body.notice_version)
+    request.app.state.contest_count = None
+    request.app.state.contest_accepts = None
+    await services.audit(db, "admin_contest_cancel", tab_visible_until=until.isoformat() if until else None, notice_version=body.notice_version)
+    return await _contest_out(db, request)
+
+
+# ----------------------------------------------------------------- welcome pack marks (3.0.0)
+@router.post("/grant-marks/backfill")
+async def backfill_grant_marks(request: Request):
+    """Give every account that already received the welcome pack (before 3.0.0) the anonymous
+    per-purchase mark, so deleting such an account does not reopen the pack. Idempotent;
+    reads RevenueCat once per account; deletes nothing."""
+    _require_admin(request)
+    settings = request.app.state.settings
+    if not settings.revenuecat_secret:
+        raise HTTPException(409, "REVENUECAT_SECRET_KEY is not set")
+    if not settings.grant_pepper:
+        raise HTTPException(409, "GRANT_PEPPER is not set")
+    db = get_db(request)
+    rows = await db.ledger.find({"kind": "welcome", "key": "subscription"}, {"player_id": 1}).to_list(100_000)
+    marked = already = no_order = failed = 0
+    for row in rows:
+        try:
+            _, order = await revenuecat.premium_with_order(settings.revenuecat_secret, str(row.get("player_id", "")))
+        except revenuecat.RevenueCatUnavailable:
+            failed += 1
+            continue
+        if not order:
+            no_order += 1
+            continue
+        if await services.claim_grant_mark(db, services.grant_mark(settings.grant_pepper, "welcome", order), "welcome"):
+            marked += 1
+        else:
+            already += 1
+    await services.audit(db, "admin_grant_marks_backfill", accounts=len(rows), marked=marked, already=already, no_order=no_order, failed=failed)
+    return {"accounts": len(rows), "marked": marked, "already": already, "no_order": no_order, "failed": failed}

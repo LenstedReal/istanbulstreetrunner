@@ -38,12 +38,15 @@ def _rng(player_id: str, day: str) -> random.Random:
     return random.Random(seed)
 
 
-DISTRICTS = ("istiklal", "galata", "eminonu", "bridge", "bosphorus")
+DISTRICTS = ("istiklal", "galata", "eminonu", "bridge", "bosphorus", "balat", "kadikoy", "uskudar", "sultanahmet", "rumelihisari")
 MAX_LEVEL = len(DISTRICTS) - 1
+# Mission targets grow +30 % per level only up to this level (the five districts of 2.x); the
+# 3.0.0 districts keep the level-4 targets so daily missions stay doable in one day.
+SCALE_LEVEL_CAP = 4
 
 
 def level_from_save(save: dict | None) -> int:
-    """Player level = districts opened (from the cloud save) - 1, clamped to 0..4."""
+    """Player level = districts opened (from the cloud save) - 1, clamped to 0..MAX_LEVEL."""
     try:
         unlocked = (save or {}).get("data", {}).get("progress", {}).get("unlocked", [])
         opened = {d for d in unlocked if d in DISTRICTS} | {"istiklal"}
@@ -61,7 +64,7 @@ def _scale(value: int, level: int) -> int:
 
 def missions_for(player_id: str, day: str, level: int = 0) -> list[dict]:
     """Three missions; targets and rewards grow with the player's district level."""
-    level = max(0, min(MAX_LEVEL, int(level)))
+    level = max(0, min(SCALE_LEVEL_CAP, int(level)))
     rng = _rng(player_id, day)
     kinds = rng.sample(sorted(POOL.keys()), 3)
     out = []
