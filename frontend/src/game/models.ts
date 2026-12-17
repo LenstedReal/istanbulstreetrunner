@@ -205,7 +205,10 @@ class Kit {
     this.box(C.black, 1.66, 0.42, 6.5, 0, 0.18);
     for (const z of [-2.3, 2.3]) {
       this.box(C.steelDark, 1.4, 0.32, 1.5, 0, 0.06, z);
-      for (const zz of [z - 0.45, z + 0.45]) this.wheel(0.74, zz, 0.27, 0.1, C.steel), this.wheel(-0.74, zz, 0.27, 0.1, C.steel);
+      for (const zz of [z - 0.45, z + 0.45]) {
+        this.wheel(0.74, zz, 0.27, 0.1, C.steel);
+        this.wheel(-0.74, zz, 0.27, 0.1, C.steel);
+      }
     }
     // Body: lower panel, window band, upper band.
     this.box(red, 1.9, 1.05, 6.9, 0, 0.5);

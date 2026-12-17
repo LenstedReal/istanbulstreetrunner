@@ -295,6 +295,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const flushing = useRef<Promise<void> | null>(null);
   const flushAgain = useRef(false);
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Latest flushPending, so the retry timer and the follow-up flush can call it again. */
+  const flushSelf = useRef<() => Promise<void>>(() => Promise.resolve());
   const onRunAccepted = useRef<() => void>(() => undefined);
   const saveRev = useRef(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -536,16 +538,19 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
         await save();
       }
       const wait = nextDueIn(list, Date.now());
-      if (wait !== null) flushTimer.current = setTimeout(() => void flushPending(), wait + 250);
+      if (wait !== null) flushTimer.current = setTimeout(() => void flushSelf.current(), wait + 250);
     })().finally(() => {
       flushing.current = null;
       if (flushAgain.current) {
         flushAgain.current = false;
-        void flushPending();
+        void flushSelf.current();
       }
     });
     return flushing.current;
   }, [patch]);
+  useEffect(() => {
+    flushSelf.current = flushPending;
+  }, [flushPending]);
 
   /** A run that started before the server answered: connect and get a session while it is still running. */
   const lateRunSession = useCallback(async (): Promise<RunSession | null> => {

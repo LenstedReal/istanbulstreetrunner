@@ -57,12 +57,8 @@ export function useContestNotice(allowed: boolean, menuReady: boolean, account: 
   }, [menuReady, account, waitedLong]);
 
   useEffect(() => {
-    if (!ready || decided.current) return;
-    if (!allowed) {
-      decided.current = true;
-      setState("done");
-      return;
-    }
+    // Under 13 (or age unknown) the notice never shows; `due` below is false whatever the state.
+    if (!ready || decided.current || !allowed) return;
     let cancelled = false;
     void (async () => {
       const localAck = (await storage.getItem<boolean>(ACK_KEY, false)) === true;
@@ -99,5 +95,5 @@ export function useContestNotice(allowed: boolean, menuReady: boolean, account: 
     })();
   }, [online]);
 
-  return { due: state === "due", acknowledge };
+  return { due: allowed && state === "due", acknowledge };
 }

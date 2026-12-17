@@ -200,7 +200,7 @@ export function bakeGroup(
     if (!cachedMaterial) {
       (material as AnyMat).color?.set(0xffffff);
       (material as THREE.MeshLambertMaterial).vertexColors = true;
-      if ((b.template.userData as { vertexEmissive?: boolean } | undefined)?.vertexEmissive) useVertexEmissive(material);
+      if ((b.template.userData as { vertexEmissive?: boolean } | undefined)?.vertexEmissive) applyVertexEmissive(material);
       materialCache.set(b.key, material);
     }
     parts.push({ geometry, material });
@@ -340,7 +340,7 @@ export function cloneShared(src: THREE.Group): THREE.Group {
 }
 
 /** Glow in the baked vertex colour: lamps, lights and screens of one model share a single material. */
-export function useVertexEmissive(material: THREE.Material) {
+export function applyVertexEmissive(material: THREE.Material) {
   material.userData.vertexEmissive = true;
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
