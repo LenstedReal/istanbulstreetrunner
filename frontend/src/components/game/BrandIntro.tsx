@@ -107,6 +107,6 @@ export function BrandIntro({ soundOn, onDone }: Props) {
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFillObject, backgroundColor: "#000", zIndex: 30, elevation: 30 },
+  root: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "#000", zIndex: 30, elevation: 30 },
   fill: { flex: 1, width: "100%", height: "100%", backgroundColor: "#000" },
 });
