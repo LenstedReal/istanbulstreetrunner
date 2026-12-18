@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
+import { hideSplash } from "@/src/splash";
 import { storage } from "@/src/utils/storage";
 
 /** Length of the LenstedReal brand film (assets/intro/brand.mp4, 10.73 s). */
@@ -70,6 +71,7 @@ export function BrandIntro({ soundOn, onDone }: Props) {
   useEffect(() => {
     const later = (fn: () => void, ms: number) => timers.current.push(setTimeout(fn, ms));
     const finish = () => {
+      hideSplash();
       if (done.current) return;
       done.current = true;
       void storage.setItem(SEEN_KEY, true);
@@ -77,6 +79,7 @@ export function BrandIntro({ soundOn, onDone }: Props) {
     };
     const showStill = () => {
       if (done.current || playing.current) return;
+      hideSplash();
       setStill(true);
       later(finish, STILL_MS);
     };
@@ -107,10 +110,12 @@ export function BrandIntro({ soundOn, onDone }: Props) {
     const m = e.nativeEvent.data;
     if (m === "playing") {
       playing.current = true;
+      hideSplash();
       // The film is running: it ends on its own 'ended' event, or at film length + a margin.
       timers.current.push(setTimeout(() => finishRef.current(), BRAND_MS + 800));
     } else if (m === "ended") finishRef.current();
     else if (m === "error" && !playing.current) {
+      hideSplash();
       setStill(true);
       timers.current.push(setTimeout(() => finishRef.current(), STILL_MS));
     }

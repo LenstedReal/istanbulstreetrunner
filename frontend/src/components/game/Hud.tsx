@@ -5,17 +5,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CoinIcon } from "@/src/components/CoinIcon";
 import { StatPill } from "@/src/components/StatPill";
-import type { HudState } from "@/src/game/engine";
+import { useHudState } from "@/src/hud-store";
 import { fmt, useT } from "@/src/i18n";
 import { makeStyles, useTheme } from "@/src/theme";
 import { fonts, radius, spacing } from "@/src/tokens";
 
 interface Props {
-  hud: HudState;
   onPause: () => void;
 }
 
-export function Hud({ hud, onPause }: Props) {
+export function Hud({ onPause }: Props) {
+  const hud = useHudState();
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();

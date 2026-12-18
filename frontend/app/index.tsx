@@ -25,13 +25,13 @@ import {
   EngineCallbacks,
   GameEvent,
   GameInput,
-  HudState,
   RunResult,
   RunnerEngine,
   getSessionShadowMode,
   resetSessionShadowMode,
 } from "@/src/game/engine";
-import { effectiveQuality, pickAutoQuality, resolveProfile } from "@/src/game/quality/profiles";
+import { antialiasOn, effectiveQuality, pickAutoQuality, resolveProfile } from "@/src/game/quality/profiles";
+import { EMPTY_HUD, hudStore } from "@/src/hud-store";
 import { probeCaps } from "@/src/game/render/pipeline";
 import { applyFpsToDisplay } from "@/src/display";
 import { fmt, t, useT } from "@/src/i18n";
@@ -44,7 +44,6 @@ import { fonts, radius, spacing } from "@/src/tokens";
 
 type Mode = "menu" | "playing" | "paused" | "crashed" | "gameover";
 
-const EMPTY_HUD: HudState = { score: 0, coins: 0, keys: 0, multiplier: 1, distance: 0, speedKmh: 0, powerup: null, shield: false, stumble: 0 };
 const SWIPE_PX = 26;
 const SFX = {
   crash: "crash",
@@ -71,7 +70,6 @@ export default function GameScreen() {
   useT();
 
   const [mode, setMode] = useState<Mode>("menu");
-  const [hud, setHud] = useState<HudState>(EMPTY_HUD);
   const [result, setResult] = useState<RunResult | null>(null);
   const [isRecord, setIsRecord] = useState(false);
   const [levelInfo, setLevelInfo] = useState<{ completed: boolean; unlocked: DistrictId | null; goalDone: boolean }>({ completed: false, unlocked: null, goalDone: false });
@@ -133,8 +131,9 @@ export default function GameScreen() {
 
   const graphicsKey = useCallback(() => {
     const g = profileRef.current.graphics;
-    // 3.0.0: the anti-aliasing choice is built into the render target, so it rebuilds too.
-    return `${effectiveQuality(g)}:${g.shadows}:${g.aa}`;
+    // 3.0.1: anti-aliasing is not part of the key: it switches live (engine.setAntialias), so
+    // changing it never rebuilds the GL view.
+    return `${effectiveQuality(g)}:${g.shadows}`;
   }, []);
 
   const showToast = useCallback((text: string, icon: "bulb" | "boat" | "warning" | "flag" = "bulb", ms = 2600) => {
@@ -210,6 +209,11 @@ export default function GameScreen() {
     if (mode === "menu") engineRef.current?.setDistrict(district);
   }, [district, glReady, mode]);
 
+  // 3.0.1: anti-aliasing switches live, in the menu or during a run.
+  useEffect(() => {
+    engineRef.current?.setAntialias(antialiasOn(profile.graphics));
+  }, [profile.graphics, glReady]);
+
   // Quality or shadow changes: rebuild the GL view, but only while the menu is shown.
   useEffect(() => {
     if (!glReady || mode !== "menu" || builtWith.current === null) return;
@@ -228,7 +232,7 @@ export default function GameScreen() {
   // Engine callbacks only use refs and stable setters, so one object built when the engine is created stays valid.
   const makeCallbacks = useCallback((): EngineCallbacks => ({
     onHud: (s) => {
-      setHud(s);
+      hudStore.set(s);
       // Goal reached during the run: say so once (the district opens when the run ends).
       if (goalToastRef.current) return;
       const p = profileRef.current;
@@ -285,15 +289,12 @@ export default function GameScreen() {
       const g = profileRef.current.graphics;
       if (g.quality === "auto" && !g.autoResolved) void profileRef.current.setGraphics({ autoResolved: pickAutoQuality(fps) });
     },
-    onGraphicsFallback: (reason) => {
+    onGraphicsFallback: () => {
+      // 3.0.1: the post pipeline failed; the engine already draws straight to the screen. Only
+      // remember it (Settings then shows anti-aliasing as unavailable). The quality and the GL
+      // view stay as they are, so a fallback can never start a rebuild loop.
       const g = profileRef.current.graphics;
-      // MSAA alone failed: the engine already runs without it; remember that for later launches.
-      if (reason === "msaa") {
-        if (!g.msaaUnsafe) void profileRef.current.setGraphics({ msaaUnsafe: true });
-        return;
-      }
-      const q = effectiveQuality(g);
-      if (!g.unsafe.includes(q)) void profileRef.current.setGraphics({ unsafe: [...g.unsafe, q] });
+      if (!g.postUnavailable) void profileRef.current.setGraphics({ postUnavailable: true });
     },
   }), [maybeShowInterstitial, showToast]);
 
@@ -310,6 +311,7 @@ export default function GameScreen() {
         fps: prefs.fps,
         look: profileRef.current.look,
         benchmark: prefs.quality === "auto" && !prefs.autoResolved && prefs.fps === 60,
+        direct: prefs.postUnavailable,
       });
       engineRef.current.setDistrict(profileRef.current.progress.current);
       builtWith.current = graphicsKey();
@@ -324,7 +326,7 @@ export default function GameScreen() {
     const engine = engineRef.current;
     if (!engine) return;
     const p = profileRef.current;
-    setHud(EMPTY_HUD);
+    hudStore.set(EMPTY_HUD);
     setResult(null);
     setIsRecord(false);
     setLevelInfo({ completed: false, unlocked: null, goalDone: false });
@@ -633,13 +635,13 @@ export default function GameScreen() {
         />
       ) : null}
 
-      {mode === "playing" || mode === "paused" ? <Hud hud={hud} onPause={pause} /> : null}
+      {mode === "playing" || mode === "paused" ? <Hud onPause={pause} /> : null}
       {mode === "playing" && showTutorial ? <TutorialOverlay /> : null}
       {mode === "playing" && toast ? <Toast text={toast.text} icon={toast.icon} /> : null}
 
       {mode === "paused" ? (
         <Sheet title={t("pause.title")} testID="pause-sheet">
-          <Text style={styles.pauseScore}>{t("pause.score", { score: fmt(hud.score) })}</Text>
+          <Text style={styles.pauseScore}>{t("pause.score", { score: fmt(hudStore.get().score) })}</Text>
           <View style={styles.pauseGear}>
             <ChunkyButton testID="pause-settings-button" icon="settings-sharp" round size="lg" variant="neutral" onPress={openSettings} />
           </View>
@@ -670,6 +672,7 @@ export default function GameScreen() {
           isRecord={isRecord}
           bestScore={profile.bestScore}
           status={profile.lastRun.status}
+          code={profile.lastRun.code}
           serverRecord={profile.lastRun.newRecord}
           completed={levelInfo.completed}
           unlocked={levelInfo.unlocked}

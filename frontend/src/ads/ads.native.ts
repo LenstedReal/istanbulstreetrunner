@@ -1,3 +1,4 @@
+import { setImmersive } from "@/src/display";
 import { Platform } from "react-native";
 
 import type { Ads, Audience } from "./ads.web";
@@ -246,6 +247,7 @@ const INMOBI_BACKGROUND_WAIT_MS = 30_000;
 function withInMobi(fallback: Ads): Ads {
   if (!inmobi.configured || !fallback.available) return fallback;
   let showing = false;
+  let inmobiStarted = false;
   const preloadInMobi = () => {
     if (!inmobi.ready("interstitial")) void inmobi.load("interstitial", INMOBI_BACKGROUND_WAIT_MS);
     if (!inmobi.ready("rewarded")) void inmobi.load("rewarded", INMOBI_BACKGROUND_WAIT_MS);
@@ -258,9 +260,52 @@ function withInMobi(fallback: Ads): Ads {
     // serves no personalised ads there without a consent signal; children stay age-restricted.
     if (!fallback.canRequestAds() && !fallback.consentUnavailable?.()) return false;
     const inmobiOk = await inmobi.initialize();
+    inmobiStarted = inmobiOk;
     if (inmobiOk) preloadInMobi();
     return inmobiOk || admobOk;
   };
+
+  async function showInterstitialAd(): Promise<boolean> {
+    if (showing) return false;
+    if (inmobi.ready("interstitial")) {
+      showing = true;
+      try {
+        const shown = await inmobi.show("interstitial");
+        if (shown.displayed) return true;
+      } finally {
+        showing = false;
+        preloadInMobi();
+      }
+    } else {
+      preloadInMobi();
+    }
+    return fallback.showInterstitial();
+  }
+
+  async function showRewardedAd(): Promise<boolean> {
+    if (showing) return false;
+    // The player asked for this ad: start everything now if the launch-time start failed.
+    if (!(await initialize())) return false;
+    showing = true;
+    try {
+      const loaded = inmobi.ready("rewarded") || (await inmobi.load("rewarded", INMOBI_REWARDED_WAIT_MS));
+      if (loaded) {
+        const shown = await inmobi.show("rewarded");
+        // Watched (or skipped) an InMobi ad: that is the answer, no second ad on top of it.
+        if (shown.displayed) return shown.rewarded;
+      }
+    } finally {
+      showing = false;
+      preloadInMobi();
+    }
+    return fallback.showRewarded();
+  }
+
+  // A full-screen ad can bring the status and navigation bars back; hide them again after it.
+  const afterAd = <T,>(p: Promise<T>): Promise<T> =>
+    p.finally(() => {
+      void setImmersive(true);
+    });
 
   return {
     available: true,
@@ -269,48 +314,17 @@ function withInMobi(fallback: Ads): Ads {
       inmobi.setAgeRestricted(audience === "child" || audience === "teen");
     },
     initialize,
-    canRequestAds: () => fallback.canRequestAds(),
+    // True when either network may serve: AdMob with consent, or InMobi started without a consent answer.
+    canRequestAds: () => fallback.canRequestAds() || inmobiStarted,
     privacyOptionsRequired: () => fallback.privacyOptionsRequired(),
     showPrivacyOptions: () => fallback.showPrivacyOptions(),
 
     interstitialReady: () => !showing && (inmobi.ready("interstitial") || fallback.interstitialReady()),
 
-    async showInterstitial() {
-      if (showing) return false;
-      if (inmobi.ready("interstitial")) {
-        showing = true;
-        try {
-          const shown = await inmobi.show("interstitial");
-          if (shown.displayed) return true;
-        } finally {
-          showing = false;
-          preloadInMobi();
-        }
-      } else {
-        preloadInMobi();
-      }
-      return fallback.showInterstitial();
-    },
-
-    async showRewarded() {
-      if (showing) return false;
-      // The player asked for this ad: start everything now if the launch-time start failed.
-      if (!(await initialize())) return false;
-      showing = true;
-      try {
-        const loaded = inmobi.ready("rewarded") || (await inmobi.load("rewarded", INMOBI_REWARDED_WAIT_MS));
-        if (loaded) {
-          const shown = await inmobi.show("rewarded");
-          // Watched (or skipped) an InMobi ad: that is the answer, no second ad on top of it.
-          if (shown.displayed) return shown.rewarded;
-        }
-      } finally {
-        showing = false;
-        preloadInMobi();
-      }
-      return fallback.showRewarded();
-    },
+    showInterstitial: () => afterAd(showInterstitialAd()),
+    showRewarded: () => afterAd(showRewardedAd()),
   };
+
 }
 
 export const ads: Ads = withInMobi(admob);

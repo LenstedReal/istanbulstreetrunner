@@ -2,7 +2,7 @@
 // at least one lane that can be passed by running, jumping or rolling, and the
 // lane used for pick-ups is one of them.
 import { DISTRICTS, OBSTACLES, type DistrictId, type ObstacleKind } from "./districts";
-import { START_SPEED } from "./constants";
+import { MAX_SPEED, SPEED_INTERVAL, SPEED_STEP, START_SPEED } from "./constants";
 import type { Rng } from "./rng";
 
 export type Lane = -1 | 0 | 1;
@@ -145,4 +145,29 @@ export const MAX_LEVEL = 9;
 export function levelTuning(level: number): { startSpeed: number; distanceOffset: number } {
   const l = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)));
   return { startSpeed: START_SPEED + Math.round(l * 0.9 * 10) / 10, distanceOffset: Math.min(1100, l * 200) };
+}
+
+// ------------------------------------------------------------------ 3.0.1 pacing
+/**
+ * Speed the runner eases toward: the same +7 % per 10 s as before, but as a smooth curve instead
+ * of steps (no sudden surges), half a step later so the average pace stays the same.
+ */
+export function speedTarget(baseSpeed: number, elapsedS: number): number {
+  const steps = Math.max(0, (elapsedS - SPEED_INTERVAL / 2) / SPEED_INTERVAL);
+  return Math.min(MAX_SPEED, baseSpeed * Math.pow(SPEED_STEP, steps));
+}
+
+/**
+ * Jump and roll get snappier as the run gets faster: 1 at the start speed, 1.4 at top speed.
+ * A jump keeps its height (velocity × k, gravity × k²) but lasts 1/k as long, so at top speed
+ * it covers about 16 m instead of 23 m and the player is back on the ground before the next row.
+ */
+export function airScale(speed: number): number {
+  const t = (speed - START_SPEED) / (MAX_SPEED - START_SPEED);
+  return 1 + 0.4 * Math.max(0, Math.min(1, t));
+}
+
+/** Rows are never closer than 16 m nor than 0.83 s of running (a jump lands, then 0.2 s to react). */
+export function minRowGap(speed: number): number {
+  return Math.max(16, speed * 0.83);
 }

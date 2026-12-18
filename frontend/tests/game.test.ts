@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { DISTRICT_ORDER, DISTRICTS, OBSTACLES, nextDistrict } from "@/src/game/districts";
-import { isFair, planRow, poolsFor } from "@/src/game/patterns";
+import { airScale, isFair, minRowGap, planRow, poolsFor, speedTarget } from "@/src/game/patterns";
+import { GRAVITY, JUMP_VY, MAX_SPEED, START_SPEED } from "@/src/game/constants";
 import { createRng } from "@/src/game/rng";
 import { plan, skipFrame, STEP } from "@/src/game/timestep";
 
@@ -87,5 +88,33 @@ test("early rows stay simple (as in 1.0): one jump, at most two lane blocks, no 
     const row = planRow(rng, "istiklal", 100);
     if (row.family === "low" || row.family === "high" || row.family === "moving") assert.equal(row.obstacles.length, 1, JSON.stringify(row));
     else assert.ok(row.obstacles.length <= 2 && row.obstacles.every((o) => o.kind === "pillar" || o.kind === "icecream"), JSON.stringify(row));
+  }
+});
+
+test("3.0.1: speed ramps smoothly, keeps the old average pace and never passes the server's limit", () => {
+  // No sudden steps: one 1/120 s tick never changes the target by more than a hair.
+  for (let t = 0; t < 300; t += 1 / 120) assert.ok(speedTarget(START_SPEED, t + 1 / 120) - speedTarget(START_SPEED, t) < 0.01);
+  assert.equal(speedTarget(START_SPEED, 0), START_SPEED);
+  // Same pace as the old 7 %-per-10-s steps, measured at the middle of each step.
+  for (const n of [1, 3, 6]) {
+    const old = START_SPEED * Math.pow(1.07, n);
+    assert.ok(Math.abs(speedTarget(START_SPEED, n * 10 + 5) - old) < 1e-9);
+  }
+  assert.equal(speedTarget(START_SPEED, 10_000), MAX_SPEED);
+  assert.equal(speedTarget(30, 10_000), MAX_SPEED); // backend anticheat MAX_SPEED is the same 32 m/s
+});
+
+test("3.0.1: jumps keep their height but get shorter at speed, and rows leave room to land", () => {
+  const height = (k: number) => (JUMP_VY * k) ** 2 / (2 * -GRAVITY * k * k);
+  const airtime = (k: number) => (2 * JUMP_VY * k) / (-GRAVITY * k * k);
+  assert.equal(airScale(START_SPEED), 1);
+  assert.equal(airScale(MAX_SPEED), 1.4);
+  assert.equal(airScale(100), 1.4);
+  for (let speed = START_SPEED; speed <= MAX_SPEED; speed += 0.05) {
+    const k = airScale(speed);
+    assert.ok(Math.abs(height(k) - height(1)) < 1e-9, "same height at every speed");
+    // Landed before the next row, with at least 0.2 s to react.
+    assert.ok(speed * (airtime(k) + 0.2) <= minRowGap(speed), `speed ${speed}`);
+    assert.ok(minRowGap(speed) >= 16);
   }
 });

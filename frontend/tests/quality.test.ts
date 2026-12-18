@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  antialiasOn,
   DEFAULT_GRAPHICS,
   effectiveQuality,
   internalSize,
@@ -13,7 +14,7 @@ import {
   SAFE_CAPS,
   targetFps,
 } from "@/src/game/quality/profiles";
-import { FramePacer } from "@/src/game/timestep";
+import { evenFps, FramePacer } from "@/src/game/timestep";
 import { FpsMeter, initialScale, updateScale } from "@/src/game/quality/scale";
 
 test("profiles get lighter from ultra to verylow", () => {
@@ -25,12 +26,17 @@ test("profiles get lighter from ultra to verylow", () => {
     assert.ok(lo.viewDistance <= hi.viewDistance);
     assert.ok(lo.shadowMap <= hi.shadowMap);
   }
-  // 3.0.0: 4x MSAA on high and ultra, 2x on medium, none on the light profiles.
-  assert.equal(PROFILES.ultra.msaa, 4);
-  assert.equal(PROFILES.high.msaa, 4);
-  assert.equal(PROFILES.medium.msaa, 2);
-  assert.equal(PROFILES.low.msaa, 0);
-  assert.equal(PROFILES.verylow.msaa, 0);
+  // 3.0.1: FXAA from medium up; light profiles skip it, smaller textures and no bump maps.
+  assert.equal(PROFILES.ultra.fxaa, true);
+  assert.equal(PROFILES.high.fxaa, true);
+  assert.equal(PROFILES.medium.fxaa, true);
+  assert.equal(PROFILES.low.fxaa, false);
+  assert.equal(PROFILES.verylow.fxaa, false);
+  assert.equal(PROFILES.low.textureSize, 256);
+  assert.equal(PROFILES.medium.bump, false);
+  assert.equal(PROFILES.high.bump, true);
+  // No profile may ask for multisampled render targets any more.
+  for (const id of QUALITY_ORDER) assert.equal("msaa" in PROFILES[id], false);
 });
 
 test("settings parse safely and old shadow preference survives", () => {
@@ -61,7 +67,7 @@ test("device limits switch off features the GPU cannot do", () => {
   assert.equal(noHalf.bloomScale, 0);
   assert.equal(noHalf.post, "grade");
   const full = resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra" }, { renderTarget: true, halfFloat: true, maxSamples: 2, maxTextureSize: 4096, maxAnisotropy: 4 });
-  assert.equal(full.msaa, 2);
+  assert.equal(full.fxaa, true);
   assert.equal(full.anisotropy, 4);
   const off = resolveProfile({ ...DEFAULT_GRAPHICS, quality: "high", shadows: false }, { ...SAFE_CAPS, renderTarget: true, halfFloat: true });
   assert.equal(off.shadowMap, 0);
@@ -97,24 +103,45 @@ test("3.0.0: 90 FPS and anti-aliasing settings parse safely", () => {
   assert.equal(DEFAULT_GRAPHICS.aa, "auto");
   assert.equal(parseGraphics(JSON.stringify({ fps: 90 })).fps, 90);
   assert.equal(parseGraphics(JSON.stringify({ fps: 120 })).fps, 60);
-  assert.equal(parseGraphics(JSON.stringify({ aa: 4 })).aa, 4);
-  assert.equal(parseGraphics(JSON.stringify({ aa: 0 })).aa, 0);
+  // 3.0.0 saves stored MSAA sample counts: 0 = off, 2 and 4 = on.
+  assert.equal(parseGraphics(JSON.stringify({ aa: 4 })).aa, "on");
+  assert.equal(parseGraphics(JSON.stringify({ aa: 2 })).aa, "on");
+  assert.equal(parseGraphics(JSON.stringify({ aa: 0 })).aa, "off");
+  assert.equal(parseGraphics(JSON.stringify({ aa: "on" })).aa, "on");
   assert.equal(parseGraphics(JSON.stringify({ aa: 8 })).aa, "auto");
-  assert.equal(parseGraphics(JSON.stringify({ msaaUnsafe: true })).msaaUnsafe, true);
+  // The 3.0.0 MSAA failure flag is dropped: FXAA gets a fresh try.
+  assert.equal(parseGraphics(JSON.stringify({ aa: 4, msaaUnsafe: true })).postUnavailable, false);
+  assert.equal(parseGraphics(JSON.stringify({ postUnavailable: true })).postUnavailable, true);
   // 2.x saves have neither field.
   const old = parseGraphics(JSON.stringify({ quality: "high", fps: 60, shadows: true, autoResolved: null, unsafe: [] }));
   assert.equal(old.aa, "auto");
-  assert.equal(old.msaaUnsafe, false);
+  assert.equal(old.postUnavailable, false);
 });
 
-test("3.0.0: anti-aliasing choice, device limits and a failed self-test", () => {
-  const caps4 = { renderTarget: true, halfFloat: true, maxSamples: 4, maxTextureSize: 4096, maxAnisotropy: 8 };
-  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "high" }, caps4).msaa, 4);
-  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "low", aa: 4 }, caps4).msaa, 4);
-  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 0 }, caps4).msaa, 0);
-  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 4 }, { ...caps4, maxSamples: 2 }).msaa, 2);
-  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 4 }, SAFE_CAPS).msaa, 0);
-  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: 4, msaaUnsafe: true }, caps4).msaa, 0);
+test("3.0.1: anti-aliasing choice, device limits and a failed pipeline", () => {
+  const caps = { renderTarget: true, halfFloat: true, maxSamples: 4, maxTextureSize: 4096, maxAnisotropy: 8 };
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "high" }, caps).fxaa, true);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "low", aa: "on" }, caps).fxaa, true);
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: "off" }, caps).fxaa, false);
+  // No render targets, or the pipeline failed earlier: plain drawing, no anti-aliasing.
+  assert.equal(resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: "on" }, SAFE_CAPS).fxaa, false);
+  const failed = resolveProfile({ ...DEFAULT_GRAPHICS, quality: "ultra", aa: "on", postUnavailable: true }, caps);
+  assert.equal(failed.fxaa, false);
+  assert.equal(failed.post, "none");
+  assert.equal(antialiasOn({ ...DEFAULT_GRAPHICS, quality: "medium" }), true);
+  assert.equal(antialiasOn({ ...DEFAULT_GRAPHICS, quality: "medium", postUnavailable: true }), false);
+});
+
+test("3.0.1: frames are paced at a whole fraction of the refresh rate", () => {
+  assert.equal(evenFps(90, 90), 90);
+  assert.equal(evenFps(90, 89.9), 90);
+  assert.equal(evenFps(90, 120), 60); // 120 Hz without a 90 Hz mode: even 60, not 2-1-1 frames
+  assert.equal(evenFps(60, 120), 60);
+  assert.equal(evenFps(60, 119.88), 60);
+  assert.equal(evenFps(30, 60), 30);
+  assert.equal(evenFps(60, 90), 60); // 45 would look worse: keep the cap
+  assert.equal(evenFps(90, 144), 72);
+  assert.equal(evenFps(60, 0), 60);
 });
 
 test("3.0.0: adaptive resolution never aims above the real screen rate", () => {

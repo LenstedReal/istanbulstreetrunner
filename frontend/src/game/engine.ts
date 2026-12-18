@@ -13,7 +13,6 @@ import {
   LANE_LERP,
   LANE_W,
   MAGNET_RANGE,
-  MAX_SPEED,
   PLAYER_H,
   PLAYER_HALF_D,
   PLAYER_HALF_W,
@@ -21,19 +20,17 @@ import {
   ROLL_H,
   ROLL_TIME,
   SPAWN_AHEAD,
-  SPEED_INTERVAL,
-  SPEED_STEP,
   START_SPEED,
 } from "./constants";
 import { DISTRICTS, type DistrictId } from "./districts";
 import { OBSTACLE_DEFS, ObjectFactory, type ObstacleDef, type ObstacleKind, type PowerupKind } from "./objects";
-import { levelTuning, planRow, type Lane } from "./patterns";
+import { airScale, levelTuning, minRowGap, planRow, speedTarget, type Lane } from "./patterns";
 import { internalSize, targetFps, type DeviceCaps, type FpsLimit, type QualityProfile, PROFILES } from "./quality/profiles";
 import { FpsMeter, initialScale, updateScale, type ScaleState } from "./quality/scale";
 import { centerPixelLooksDrawn, POST_SHADER_MARK, probeCaps, RenderPipeline, type PostParams } from "./render/pipeline";
 import { createRng, randomSeed, type Rng } from "./rng";
 import { DEFAULT_LOOK, Runner } from "./runner";
-import { FramePacer, plan as planSteps, STEP } from "./timestep";
+import { evenFps, FramePacer, plan as planSteps, STEP } from "./timestep";
 import { CityWorld } from "./world";
 
 export type GameInput = "left" | "right" | "jump" | "roll";
@@ -80,8 +77,8 @@ export interface EngineCallbacks {
   onObstacleSeen?: (kind: ObstacleKind) => void;
   /** Average FPS of the first seconds of a run (automatic quality). */
   onBenchmark?: (fps: number) => void;
-  /** The post-processing pipeline failed its self-test and the engine fell back. */
-  onGraphicsFallback?: (reason: "pipeline" | "msaa") => void;
+  /** The post-processing pipeline failed its self-test and the engine fell back (once per process). */
+  onGraphicsFallback?: (reason: "pipeline") => void;
 }
 
 export interface EngineOptions {
@@ -89,6 +86,11 @@ export interface EngineOptions {
   fps: FpsLimit;
   look?: RunnerLook;
   benchmark?: boolean;
+  /**
+   * 3.0.1: the post pipeline failed on this device in an earlier session (GraphicsPrefs
+   * .postUnavailable): draw straight to the screen from the start, no new attempt.
+   */
+  direct?: boolean;
 }
 
 export interface RunOptions {
@@ -160,8 +162,6 @@ const WINGS_HEIGHT = 5.6;
 let sessionShadowMode: boolean | null = null;
 /** The pipeline failed its self-test in this process: render straight to the screen. */
 let pipelineBroken = false;
-/** MSAA failed in this process: the pipeline is rebuilt without it before giving up on post. */
-let msaaBroken = false;
 
 export function getSessionShadowMode(preference: boolean): boolean {
   if (sessionShadowMode === null) sessionShadowMode = preference;
@@ -236,6 +236,9 @@ export class RunnerEngine {
   private powerup: { kind: TimedPowerup; remaining: number; total: number } | null = null;
   private stumbleT = 0;
   private landing = 0;
+  /** 3.0.1: jump/roll snappiness fixed when the move starts (see airScale). */
+  private jumpK = 1;
+  private rollTime = ROLL_TIME;
   private lastPowerupKind: PowerupKind | null = null;
   private nextRowZ = FIRST_ROW_Z;
   /** Positions drawn this frame: the simulation runs in fixed steps, the picture between them. */
@@ -271,6 +274,7 @@ export class RunnerEngine {
     const useShadows = shadowsEnabled && this.profile.shadowMap > 0;
     sessionShadowMode = useShadows;
     this.caps = probeCaps(gl as unknown as WebGL2RenderingContext);
+    if (opts.direct) pipelineBroken = true;
     this.screenW = Math.max(1, gl.drawingBufferWidth);
     this.screenH = Math.max(1, gl.drawingBufferHeight);
     this.renderer = this.createRenderer(gl, useShadows);
@@ -302,6 +306,8 @@ export class RunnerEngine {
       detail: this.profile.detail,
       anisotropy: Math.min(this.profile.anisotropy, this.caps.maxAnisotropy),
       viewDistance: this.profile.viewDistance,
+      textureSize: this.profile.textureSize,
+      bump: this.profile.bump,
     });
     this.runner = new Runner(this.factory, opts.look ?? DEFAULT_LOOK);
     this.scene.add(this.runner.group);
@@ -437,7 +443,7 @@ export class RunnerEngine {
     if (pipelineBroken || !this.caps.renderTarget) return;
     try {
       const size = internalSize(this.screenW, this.screenH, this.profile, this.scaleState.scale);
-      this.pipeline = new RenderPipeline(this.renderer, size.w, size.h, { profile: this.profile, caps: this.caps, noMsaa: msaaBroken });
+      this.pipeline = new RenderPipeline(this.renderer, size.w, size.h, { profile: this.profile, caps: this.caps });
       this.selfTestFrames = 0;
     } catch (error) {
       console.warn("[gfx] pipeline unavailable", error);
@@ -445,6 +451,16 @@ export class RunnerEngine {
       pipelineBroken = true;
       this.cb.onGraphicsFallback?.("pipeline");
     }
+  }
+
+  /**
+   * 3.0.1: edge smoothing (FXAA) on or off while the game runs. Only a uniform of the final
+   * pass changes: no new GL view, render target or shader, so it cannot freeze the game.
+   */
+  setAntialias(on: boolean) {
+    this.profile = { ...this.profile, fxaa: on };
+    this.pipeline?.setAntialias(on);
+    if (this.phase !== "running") this.renderFrame();
   }
 
   /** Current internal resolution, for the debug line in Settings. */
@@ -515,23 +531,13 @@ export class RunnerEngine {
     if (this.shadowFrame !== 2) sm.needsUpdate = true;
   }
 
+  /**
+   * The post pipeline failed (shader error, nothing reached the screen): draw the scene straight
+   * to the screen from now on. Runs once per process and is reported once, so the app can remember
+   * it; it never rebuilds the view, so it cannot loop.
+   */
   private fallBackToDirect() {
-    // 3.0.0: a driver that cannot resolve multisampled targets is the usual cause. Try the
-    // same pipeline without MSAA once (the picture keeps tone mapping and bloom); only if
-    // that fails too is the scene drawn straight to the screen.
-    if (this.pipeline && this.pipeline.msaa > 0 && !msaaBroken && !this.shaderFailed) {
-      msaaBroken = true;
-      try {
-        this.pipeline.dispose();
-      } catch {
-        /* ignore */
-      }
-      this.pipeline = null;
-      this.renderer.setRenderTarget(null);
-      this.buildPipeline();
-      this.cb.onGraphicsFallback?.("msaa");
-      if (this.pipeline) return;
-    }
+    if (!this.pipeline) return;
     try {
       this.pipeline?.dispose();
     } catch {
@@ -723,7 +729,8 @@ export class RunnerEngine {
         if (!this.jumping && !flying && !onCarpet) {
           this.jumping = true;
           this.rolling = false;
-          this.vy = JUMP_VY;
+          this.jumpK = airScale(this.speed);
+          this.vy = JUMP_VY * this.jumpK;
           this.stats.jumps++;
           this.cb.onEvent("jump");
         }
@@ -733,6 +740,7 @@ export class RunnerEngine {
         if (this.jumping) this.vy = Math.min(this.vy, -14); // slam down
         this.rolling = true;
         this.rollT = 0;
+        this.rollTime = ROLL_TIME / airScale(this.speed);
         this.stats.rolls++;
         this.cb.onEvent("roll");
         break;
@@ -799,6 +807,8 @@ export class RunnerEngine {
     this.powerup = null;
     this.stumbleT = 0;
     this.landing = 0;
+    this.jumpK = 1;
+    this.rollTime = ROLL_TIME;
     this.lastPowerupKind = null;
     this.stats = { jumps: 0, rolls: 0, powerups: 0 };
     this.seenKinds.clear();
@@ -824,7 +834,9 @@ export class RunnerEngine {
     };
     // The menu scene stays animated at about 30 FPS to save battery; runs use the chosen cap.
     // The pacer sees every refresh (also the skipped ones) to measure the display rate.
-    if (!this.pacer.tick(time, this.phase === "idle" ? 30 : this.fpsCap)) {
+    // 3.0.1: the cap is matched to the display (90 on a 120 Hz screen without a 90 Hz mode
+    // would alternate 1- and 2-refresh frames, which looks like stutter; see evenFps).
+    if (!this.pacer.tick(time, evenFps(this.phase === "idle" ? 30 : this.fpsCap, this.pacer.displayHz))) {
       keepGoing();
       return;
     }
@@ -859,7 +871,7 @@ export class RunnerEngine {
     this.runner.animate(this.clock, this.speed / START_SPEED, {
       jumping: this.jumping,
       rolling: this.rolling,
-      rollT: this.rollT / ROLL_TIME,
+      rollT: this.rollT / this.rollTime,
       crashed: this.phase === "crashing" || this.phase === "crashed" || this.phase === "over",
       crashT: this.crashT,
       idle: this.phase === "idle",
@@ -904,7 +916,7 @@ export class RunnerEngine {
       }
     }
     if (!this.pipeline) return;
-    const next = updateScale(this.scaleState, frameMs, targetFps(this.fpsCap, this.displayHz), this.profile.minScale);
+    const next = updateScale(this.scaleState, frameMs, targetFps(evenFps(this.fpsCap, this.displayHz), this.displayHz), this.profile.minScale);
     const changed = next.scale !== this.scaleState.scale;
     this.scaleState = next;
     if (changed) {
@@ -915,7 +927,7 @@ export class RunnerEngine {
 
   private step(dt: number) {
     this.elapsed += dt;
-    const target = Math.min(MAX_SPEED, this.baseSpeed * Math.pow(SPEED_STEP, Math.floor(this.elapsed / SPEED_INTERVAL)));
+    const target = speedTarget(this.baseSpeed, this.elapsed);
     this.speed += Math.sign(target - this.speed) * Math.min(Math.abs(target - this.speed), 3 * dt);
     const dz = this.speed * dt;
     this.pz -= dz;
@@ -940,12 +952,14 @@ export class RunnerEngine {
       // Glide down after wings/carpet, or the normal jump arc.
       if (!this.jumping) {
         this.jumping = true;
+        this.jumpK = 1;
         this.vy = Math.min(this.vy, 0);
       }
     }
     if (this.landing > 0) this.landing -= dt;
     if (this.jumping) {
-      const g = this.landing > 0 ? GRAVITY * 0.35 : GRAVITY;
+      // A normal jump falls with gravity × k² (same height, shorter at speed); a glide down stays soft.
+      const g = this.landing > 0 ? GRAVITY * 0.35 : GRAVITY * this.jumpK * this.jumpK;
       this.vy += g * dt;
       this.py += this.vy * dt;
       if (this.py <= 0) {
@@ -953,11 +967,12 @@ export class RunnerEngine {
         this.vy = 0;
         this.jumping = false;
         this.landing = 0;
+        this.jumpK = 1;
       }
     }
     if (this.rolling) {
       this.rollT += dt;
-      if (this.rollT >= ROLL_TIME) this.rolling = false;
+      if (this.rollT >= this.rollTime) this.rolling = false;
     }
     if (this.powerup) {
       this.powerup.remaining -= dt;
@@ -1046,7 +1061,8 @@ export class RunnerEngine {
 
   private rowGap() {
     // Never closer than 16 m: a jump at top speed must be able to land between two rows.
-    return Math.max(16, 29 - this.difficulty() * 12 + this.rng.range(-2, 2));
+    // 3.0.1: also never closer than 0.83 s of running, so a jump can land before the next row.
+    return Math.max(minRowGap(this.speed), 29 - this.difficulty() * 12 + this.rng.range(-2, 2));
   }
 
   private spawnAhead() {

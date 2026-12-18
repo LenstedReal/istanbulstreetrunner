@@ -460,3 +460,16 @@ Bu ortamda **çalıştırılan** testler:
 - **Metinler**: Türkçe/İngilizce metinler tarandı; yarışma metinleri iptale göre yeniden yazıldı, ipucu ifadeleri birleştirildi. Gizlilik politikası, koşullar, hesap silme ve lisanslar InMobi, işaret saklama ve yarışma iptaline göre güncellendi.
 - **Ses**: 5 müzik parçası (~-14,3 LUFS, tepe ≤ -1 dBFS, sonları sönümlü; döngü geçişi kod içinde çapraz geçişli) ve 7 efekt denetlendi; bozulma yok, değiştirilmedi.
 - **Gerçek cihazda denenmedi**: InMobi yerel modülü, duyuru ekranı ve yeni modeller CI derlemesi ve cihaz testiyle doğrulanmalı.
+
+## 27. Sürüm 3.0.0 (17): cihaz testinden sonraki düzeltmeler
+
+Sürüm adı 3.0.0 kalır; Play için yalnız sürüm kodu 17 olur. Production AAB etiketle değil, Actions → "Run workflow" → `production = true` ile derlenir (`v3.0.0` etiketi 54a4e66'da durur).
+
+- **Açılış**: Android açılış ekranı (splash) tamamen siyah; LR marka filmi oynamaya başlayınca kalkar (`src/splash.ts`), böylece filmden önce küçük logo ya da yarım sahne görünmez. Film başlamazsa 6 sn sonra güvenlik zamanlayıcısı kaldırır.
+- **Tam ekran**: durum çubuğu (bildirimler) ve gezinme tuşları/hareket çubuğu gizli; kenardan kaydırınca kısa süre görünür (`modules/isr-display` `setImmersive`, ek kütüphane yok). Uygulama öne geldiğinde ve her tam ekran reklamdan sonra yeniden uygulanır.
+- **Uçan Halı**: 2.x tasarımı geri geldi (kırmızı halı, parlayan altın orta, altın püsküller).
+- **Kenar yumuşatma**: MSAA render hedefleri kaldırıldı (expo-gl'de bazı GPU'larda hata veriyordu); son geçişte FXAA. Açıp kapatmak sahneyi yeniden kurmaz (donma bitti). Pipeline bir kez hata verirse oyun doğrudan çizime geçer, bunu hatırlar, döngüye girmez. Ayar: Otomatik / Açık / Kapalı.
+- **Akıcılık**: HUD ayrı bir depodan beslenir; koşuda oyun ekranı saniyede ~12 kez yeniden çizilmez. Kareler ekran hızının tam kesirlerinde (eşit aralık). Doku boyutu ve kabartma kalite profiline göre (düşük cihaz dostu).
+- **Skor gönderimi**: sunucu yanıtları ayrıştırılır (`finishFailure`): ağ/5xx yeniden dener, 425 ve 429 bekler, 401/403/404/410 koşuya yeni oturum alır (oturum koşuyu kapsayınca, en çok 2 kez), 409 "sıralamada" sayılır, yalnız 400/422 reddedilir. Reddedilen koşuda sonuç ekranı "(kod N)" gösterir.
+- **Hız ve fizik**: hız artışı basamak yerine yumuşak eğri (ortalama tempo aynı, üst hız 32 m/s = sunucu sınırı); zıplama yüksekliği aynı, yüksek hızda süresi kısalır; satırlar arası en az 0,83 sn koşu payı.
+- **Reklam**: InMobi önce, AdMob yedek akışı korundu; Google'ın izin servisi cevap vermezken InMobi çalışıyorsa `canRequestAds` artık doğru bildirir.

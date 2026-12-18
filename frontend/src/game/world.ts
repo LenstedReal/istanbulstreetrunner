@@ -637,15 +637,23 @@ export class CityWorld {
   private def: DistrictDef = DISTRICTS.istiklal;
   private viewDistance = 200;
   private detail: Detail = 2;
+  /** Bump-mapped relief on (quality profile). */
+  private bump = true;
 
-  constructor(scene: THREE.Scene, f: ObjectFactory, opts: { detail: Detail; anisotropy: number; viewDistance: number }) {
+  constructor(
+    scene: THREE.Scene,
+    f: ObjectFactory,
+    opts: { detail: Detail; anisotropy: number; viewDistance: number; textureSize?: 256 | 512; bump?: boolean },
+  ) {
     this.detail = opts.detail;
     this.viewDistance = opts.viewDistance;
-    // 3.0.0: realistic textures at real-world scale (see TILE and merge.ts world UVs). The low
-    // profile builds them at half size; the bump maps (lighting relief) need detail >= 1.
-    const big = opts.detail >= 1 ? 512 : 256;
+    // 3.0.0: realistic textures at real-world scale (see TILE and merge.ts world UVs). 3.0.1: the
+    // quality profile picks the size (512 on medium and up, 256 on low) and whether the bump maps
+    // (lighting relief, an extra texture read per pixel) are used (high and ultra only).
+    const big = opts.textureSize ?? (opts.detail >= 1 ? 512 : 256);
     const aniso = Math.max(1, opts.anisotropy);
-    const bump = opts.detail >= 1;
+    const bump = opts.bump ?? opts.detail >= 1;
+    this.bump = bump;
     this.facade = facadeTexture(big);
     this.brick = brickTexture(big);
     const asphalt = asphaltTexture(big);
@@ -789,7 +797,7 @@ export class CityWorld {
       road.color.set(0xffffff);
       road.userData.worldUv = [...TILE.asphalt];
     }
-    road.bumpMap = this.detail >= 1 && def.street !== "bridge" ? road.map : null;
+    road.bumpMap = this.bump && def.street !== "bridge" ? road.map : null;
     road.bumpScale = def.street === "cobble" ? 2.2 : 1.2;
     road.needsUpdate = true;
     // Baked chunk materials are clones; drop them so the new road texture is picked up.

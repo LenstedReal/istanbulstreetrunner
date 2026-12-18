@@ -3,7 +3,8 @@
 // Expo GL's drawing buffer always has the physical screen size, so a lower
 // internal resolution needs a render target: the scene is drawn into it, then one
 // full-screen pass stretches it to the screen and does tone mapping (ACES), sRGB
-// output, colour grade, vignette, grain, the hit flash and (high/ultra) bloom.
+// output, FXAA edge smoothing, colour grade, vignette, grain, the hit flash and
+// (high/ultra) bloom.
 // When render targets are not usable the engine renders straight to the screen.
 import * as THREE from "three";
 
@@ -85,7 +86,38 @@ uniform float time;
 uniform float flash;
 uniform vec3 flashColor;
 uniform float grade;
+uniform float fxaa;
+uniform vec2 sceneTexel;
 varying vec2 vUv;
+
+// FXAA (edge smoothing), a small version of Timothy Lottes' FXAA 3.11 for the scene target.
+// The scene may hold HDR values: luma is taken of c / (1 + c) so bright pixels do not dominate.
+float istLuma(vec3 c) {
+  return dot(c / (1.0 + c), vec3(0.299, 0.587, 0.114));
+}
+vec3 istFxaa(vec2 uv, vec3 rgbM) {
+  vec3 rgbNW = texture2D(tScene, uv + vec2(-1.0, -1.0) * sceneTexel).rgb;
+  vec3 rgbNE = texture2D(tScene, uv + vec2(1.0, -1.0) * sceneTexel).rgb;
+  vec3 rgbSW = texture2D(tScene, uv + vec2(-1.0, 1.0) * sceneTexel).rgb;
+  vec3 rgbSE = texture2D(tScene, uv + vec2(1.0, 1.0) * sceneTexel).rgb;
+  float lNW = istLuma(rgbNW);
+  float lNE = istLuma(rgbNE);
+  float lSW = istLuma(rgbSW);
+  float lSE = istLuma(rgbSE);
+  float lM = istLuma(rgbM);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  // Flat areas (most of the picture) stop here: 4 extra fetches only.
+  if (lMax - lMin < max(0.0312, lMax * 0.125)) return rgbM;
+  vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * sceneTexel;
+  vec3 rgbA = 0.5 * (texture2D(tScene, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture2D(tScene, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (texture2D(tScene, uv - dir * 0.5).rgb + texture2D(tScene, uv + dir * 0.5).rgb);
+  float lB = istLuma(rgbB);
+  return (lB < lMin || lB > lMax) ? rgbA : rgbB;
+}
 
 vec3 istRrtOdtFit(vec3 v) {
   vec3 a = v * (v + 0.0245786) - 0.000090537;
@@ -109,6 +141,7 @@ float istHash(vec2 p) {
 }
 void main() {
   vec3 c = texture2D(tScene, vUv).rgb;
+  if (fxaa > 0.5) c = istFxaa(vUv, c);
   if (bloomStrength > 0.0) c += texture2D(tBloom, vUv).rgb * bloomStrength;
   c = istAces(c);
   if (grade > 0.5) {
@@ -129,8 +162,6 @@ void main() {
 export interface PipelineOptions {
   profile: QualityProfile;
   caps: DeviceCaps;
-  /** Skip MSAA (it failed the self-test on this device). */
-  noMsaa?: boolean;
   /** Use 8-bit sRGB targets even if half float works (half float failed the self-test). */
   noHalfFloat?: boolean;
 }
@@ -147,7 +178,6 @@ export class RenderPipeline {
   private blurMat: THREE.ShaderMaterial | null = null;
   private bloom: number;
   readonly halfFloat: boolean;
-  readonly msaa: number;
   private w = 1;
   private h = 1;
 
@@ -159,17 +189,17 @@ export class RenderPipeline {
   ) {
     const p = opts.profile;
     this.halfFloat = opts.caps.halfFloat && !opts.noHalfFloat;
-    this.msaa = opts.noMsaa ? 0 : p.msaa;
     this.bloom = this.halfFloat && p.post === "full" ? p.bloomScale : 0;
     this.w = width;
     this.h = height;
-    this.sceneRT = this.makeTarget(width, height, this.msaa, true);
+    // 3.0.1: never multisampled (see AaPref in quality/profiles.ts); edges are smoothed by FXAA.
+    this.sceneRT = this.makeTarget(width, height, true);
 
     if (this.bloom > 0) {
       const bw = Math.max(1, Math.floor(width / 4));
       const bh = Math.max(1, Math.floor(height / 4));
-      this.brightRT = this.makeTarget(bw, bh, 0, false);
-      this.blurRT = this.makeTarget(bw, bh, 0, false);
+      this.brightRT = this.makeTarget(bw, bh, false);
+      this.blurRT = this.makeTarget(bw, bh, false);
       this.brightMat = new THREE.ShaderMaterial({
         vertexShader: FULLSCREEN_VERT,
         fragmentShader: BRIGHT_FRAG,
@@ -204,6 +234,8 @@ export class RenderPipeline {
         flash: { value: 0 },
         flashColor: { value: new THREE.Color(1, 1, 1) },
         grade: { value: p.post === "none" ? 0 : 1 },
+        fxaa: { value: p.fxaa ? 1 : 0 },
+        sceneTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
       },
       depthTest: false,
       depthWrite: false,
@@ -214,13 +246,12 @@ export class RenderPipeline {
     this.quadScene.add(this.quad);
   }
 
-  private makeTarget(w: number, h: number, samples: number, depth: boolean) {
+  private makeTarget(w: number, h: number, depth: boolean) {
     const rt = new THREE.WebGLRenderTarget(w, h, {
       type: this.halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
       format: THREE.RGBAFormat,
       depthBuffer: depth,
       stencilBuffer: false,
-      samples,
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       generateMipmaps: false,
@@ -234,11 +265,21 @@ export class RenderPipeline {
     return { w: this.w, h: this.h };
   }
 
+  /** Edge smoothing on or off, live: a uniform of the final pass, no new targets or shaders. */
+  setAntialias(on: boolean) {
+    this.finalMat.uniforms.fxaa.value = on ? 1 : 0;
+  }
+
+  get antialias(): boolean {
+    return this.finalMat.uniforms.fxaa.value > 0.5;
+  }
+
   setSize(width: number, height: number) {
     if (width === this.w && height === this.h) return;
     this.w = width;
     this.h = height;
     this.sceneRT.setSize(width, height);
+    (this.finalMat.uniforms.sceneTexel.value as THREE.Vector2).set(1 / width, 1 / height);
     if (this.brightRT && this.blurRT) {
       const bw = Math.max(1, Math.floor(width / 4));
       const bh = Math.max(1, Math.floor(height / 4));

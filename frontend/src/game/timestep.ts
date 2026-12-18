@@ -92,3 +92,25 @@ export class FramePacer {
     this.lastRaf = 0;
   }
 }
+
+/**
+ * 3.0.1: the frame rate to pace at, so every frame lasts the same number of display refreshes.
+ * A cap that is not a whole fraction of the refresh rate alternates long and short frames
+ * (90 FPS on a 120 Hz screen: 2, 1, 1, 2, 1, 1 … refreshes), which reads as stutter even at a
+ * high average. The largest whole fraction of the refresh rate that is not above the cap is used
+ * when it is at least 50 FPS (or the cap itself is lower); otherwise the cap stays as it is
+ * (60 on a 90 Hz screen: 45 would look worse than slightly uneven 60).
+ * `hz` 0 (not measured yet) keeps the cap.
+ */
+export function evenFps(cap: number, hz: number): number {
+  if (!(hz > 0) || !(cap > 0)) return cap;
+  for (let k = 1; k <= 8; k++) {
+    const f = hz / k;
+    // Within 5 % of the cap counts as the cap (displays report 59.94, 89.9, 119.88 …).
+    if (f <= cap * 1.05) {
+      if (f >= cap * 0.95) return cap;
+      return f >= 50 || f >= cap * 0.95 ? f : cap;
+    }
+  }
+  return cap;
+}

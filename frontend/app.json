@@ -21,7 +21,7 @@
         "android.permission.VIBRATE",
         "com.android.vending.BILLING"
       ],
-      "versionCode": 16,
+      "versionCode": 17,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.SYSTEM_ALERT_WINDOW",
@@ -45,7 +45,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-lr.png",
+          "image": "./assets/images/splash-black.png",
           "imageWidth": 280,
           "resizeMode": "contain",
           "backgroundColor": "#000000"

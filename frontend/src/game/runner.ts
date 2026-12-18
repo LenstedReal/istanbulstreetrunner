@@ -87,27 +87,14 @@ export class Runner {
     this.wings.visible = false;
     this.body.add(this.wings);
 
-    // Flying carpet (Uçan Halı power-up): a woven kilim with a border and tassels.
+    // Flying carpet (Uçan Halı power-up): the 2.x design players liked, a bold red carpet with a
+    // glowing gold centre and gold tassels; it stays level under the runner.
     this.carpet = new THREE.Group();
-    const red = lambert(0xa8242c);
-    const gold = new THREE.MeshLambertMaterial({ color: 0xe2b04a, emissive: 0x3a2400 });
-    const navy = lambert(0x1f2f55);
-    const cream = lambert(0xefe2c4);
-    this.carpetCloth = f.part(red, 1.2, 0.05, 1.8, 0, 0);
+    this.carpetCloth = f.part(new THREE.MeshLambertMaterial({ color: 0xb5262e }), 1.2, 0.06, 1.8, 0, 0);
     this.carpet.add(this.carpetCloth);
-    this.carpet.add(f.part(gold, 1.08, 0.052, 1.68, 0, 0.002));
-    this.carpet.add(f.part(red, 0.96, 0.054, 1.56, 0, 0.004));
-    this.carpet.add(f.part(navy, 0.6, 0.056, 1.1, 0, 0.006));
-    for (const z of [-0.36, 0, 0.36]) {
-      const d = f.part(cream, 0.26, 0.058, 0.26, 0, 0.008, z);
-      d.rotation.y = Math.PI / 4;
-      this.carpet.add(d);
-      const d2 = f.part(red, 0.12, 0.06, 0.12, 0, 0.01, z);
-      d2.rotation.y = Math.PI / 4;
-      this.carpet.add(d2);
-    }
-    const tassel = lambert(0xe9d9b0);
-    for (const z of [-0.95, 0.95]) for (let i = 0; i < 9; i++) this.carpet.add(f.part(tassel, 0.03, 0.02, 0.12, -0.52 + i * 0.13, 0.015, z));
+    this.carpet.add(f.part(new THREE.MeshLambertMaterial({ color: 0xe2b04a, emissive: 0x3a2400 }), 0.8, 0.07, 1.3, 0, 0.005));
+    const tassel = new THREE.MeshLambertMaterial({ color: 0xe2b04a });
+    for (const z of [-0.95, 0.95]) for (let i = 0; i < 4; i++) this.carpet.add(f.part(tassel, 0.05, 0.03, 0.12, -0.45 + i * 0.3, 0.01, z));
     this.carpet.visible = false;
 
     this.shieldBubble = new THREE.Mesh(
@@ -252,7 +239,7 @@ export class Runner {
       r.ankleR.rotation.x = -0.4;
       this.carpet.rotation.x = Math.sin(t * 3) * 0.04;
       this.carpet.rotation.z = Math.sin(t * 2.2) * 0.05 + s.lean * 0.15;
-      this.carpetCloth.scale.y = 1;
+      this.carpetCloth.scale.y = 0.06;
       return;
     }
     if (s.rolling) {

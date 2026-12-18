@@ -4,13 +4,15 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { LogBox, StyleSheet } from "react-native";
+import { AppState, LogBox, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { ErrorBoundary } from "@/src/components/error-boundary";
 import { ProfileProvider } from "@/src/profile";
 import { queryClient } from "@/src/query-client";
+import { setImmersive } from "@/src/display";
+import { hideSplash } from "@/src/splash";
 
 // Release builds never show LogBox; in development keep warnings visible but
 // silence the noisy third-party ones so real problems stand out.
@@ -28,8 +30,22 @@ export default function RootLayout() {
     Ionicons: require("@react-native-vector-icons/ionicons/fonts/Ionicons.ttf"),
   });
 
+  // Full-screen game: no status bar, no navigation bar. Applied at start and again each time the
+  // app returns to the foreground (ads, share sheets and system dialogs can bring the bars back).
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => undefined);
+    void setImmersive(true);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void setImmersive(true);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // The brand film hides the (black) launch screen as soon as it is playing; this is only the
+  // safety net if that never happens.
+  useEffect(() => {
+    if (!fontsLoaded) return;
+    const t = setTimeout(hideSplash, 6000);
+    return () => clearTimeout(t);
   }, [fontsLoaded]);
 
   if (!fontsLoaded) return null;
@@ -43,7 +59,7 @@ export default function RootLayout() {
         <QueryClientProvider client={queryClient}>
           <KeyboardProvider>
             <ProfileProvider>
-              <StatusBar style="light" />
+              <StatusBar style="light" hidden />
               <Stack screenOptions={{ headerShown: false }}>
                 <Stack.Screen name="index" />
                 <Stack.Screen name="leaderboard" options={{ animation: "slide_from_right" }} />

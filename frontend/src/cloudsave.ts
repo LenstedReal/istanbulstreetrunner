@@ -82,6 +82,8 @@ export interface PendingRun {
   at: number;
   /** Not sent before this time, so the server never sees a run longer than its session. */
   notBefore?: number;
+  /** How many times the run already got a fresh session after its session was lost (3.0.1). */
+  resessions?: number;
   body: {
     score: number;
     coins: number;
@@ -156,4 +158,42 @@ export function nextDueIn(list: PendingRun[], now: number): number | null {
     if (best === null || wait < best) best = wait;
   }
   return best;
+}
+
+/**
+ * What to do with a run the server answered with an error (3.0.1).
+ * - "retry": no answer / server error: kept and sent again later.
+ * - "later": not checkable yet (425) or too many requests (429): kept, sent again in a moment.
+ * - "resession": the run's server session is unknown or no longer usable (404, 410) or the
+ *   sign-in was refused (401, 403): kept without a session; it gets a fresh one and, like any
+ *   run that started before its session, is only sent once that session covers the whole run,
+ *   so every server check still applies.
+ * - "done": the server already holds this run (409).
+ * - "reject": the server refused the run itself (400, 422…): not ranked.
+ */
+export type FinishFailure = "retry" | "later" | "resession" | "done" | "reject";
+
+export function finishFailure(status: number): FinishFailure {
+  if (status === 0 || status === 408 || status >= 500) return "retry";
+  if (status === 425 || status === 429) return "later";
+  if (status === 401 || status === 403 || status === 404 || status === 410) return "resession";
+  if (status === 409) return "done";
+  return "reject";
+}
+
+/** Delay before a "later" run is sent again: a little for 425, a minute for rate limiting. */
+export function laterDelayMs(status: number): number {
+  return status === 429 ? 60_000 : 15_000;
+}
+
+export const MAX_RESESSIONS = 2;
+
+/**
+ * The same run without its server session: it gets a fresh one (see `withSession`).
+ * Null when it already had MAX_RESESSIONS fresh sessions (then it is not ranked).
+ */
+export function withoutSession(p: PendingRun, now: number): PendingRun | null {
+  const resessions = (p.resessions ?? 0) + 1;
+  if (resessions > MAX_RESESSIONS) return null;
+  return { ...p, key: pendingKey(p), runId: null, at: now, notBefore: undefined, resessions };
 }

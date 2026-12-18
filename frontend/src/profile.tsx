@@ -10,6 +10,8 @@ import {
   duePending,
   earliestSubmit,
   enqueue,
+  finishFailure,
+  laterDelayMs,
   mergeSave,
   nextDueIn,
   parsePending,
@@ -19,6 +21,7 @@ import {
   toSaveData,
   type PendingRun,
   type SaveData,
+  withoutSession,
   withSession,
 } from "@/src/cloudsave";
 import { isDistrict, type DistrictId } from "@/src/game/districts";
@@ -115,7 +118,8 @@ interface ProfileState {
   progress: Progress;
   wardrobe: Wardrobe;
   /** key: the finished run this status belongs to (a queued run updates it when it is sent). */
-  lastRun: { status: RunStatus; newRecord: boolean; key?: string };
+  /** `code`: the server's HTTP status when it refused the run (shown small on the result sheet). */
+  lastRun: { status: RunStatus; newRecord: boolean; key?: string; code?: number };
   waking: boolean;
   /** A server run session is ready, so a run started now goes straight to the leaderboard. */
   runSessionReady: boolean;
@@ -283,7 +287,6 @@ const INITIAL: ProfileState = {
   recoveryNag: DEFAULT_NAG,
 };
 
-const isNetworkError = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 408 || e.status >= 500);
 
 export function ProfileProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<ProfileState>(INITIAL);
@@ -503,8 +506,8 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
       if (stateRef.current.account !== "online") return;
       let list = parsePending(await storage.getItem<string>(KEYS.pendingRuns, "[]"), Date.now());
       const save = () => storage.setItem(KEYS.pendingRuns, JSON.stringify(list));
-      const setStatus = (key: string, status: RunStatus, newRecord = false) => {
-        if (stateRef.current.lastRun.key === key) patch({ lastRun: { status, newRecord, key } });
+      const setStatus = (key: string, status: RunStatus, newRecord = false, code?: number) => {
+        if (stateRef.current.lastRun.key === key) patch({ lastRun: { status, newRecord, key, ...(code ? { code } : {}) } });
       };
       // 1. Runs played before the server woke up: a fresh session; they are sent once it covers the run.
       for (const p of list.filter((x) => x.runId === null)) {
@@ -527,12 +530,24 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
           setStatus(key, out.flagged ? "flagged" : out.accepted ? "ranked" : "notRanked", out.new_record);
           if (out.accepted) onRunAccepted.current();
         } catch (e) {
-          if (isNetworkError(e)) drop = false;
-          else if (e instanceof ApiError && e.status === 425) {
-            // The server's clock does not cover the run yet: try again a little later, nothing is lost.
+          const code = e instanceof ApiError ? e.status : 0;
+          const what = finishFailure(code);
+          if (what === "retry") drop = false;
+          else if (what === "later") {
+            // Not checkable yet (425) or rate limited (429): try again a little later, nothing is lost.
             drop = false;
-            list = list.map((x) => (pendingKey(x) === key ? { ...x, notBefore: Date.now() + 15_000 } : x));
-          } else setStatus(key, e instanceof ApiError && e.status === 409 ? "ranked" : "notRanked");
+            list = list.map((x) => (pendingKey(x) === key ? { ...x, notBefore: Date.now() + laterDelayMs(code) } : x));
+          } else if (what === "resession") {
+            // The session is gone or the sign-in was refused: a fresh session, then sent once it covers the run.
+            const again = withoutSession(p, Date.now());
+            if (again) {
+              drop = false;
+              list = list.map((x) => (pendingKey(x) === key ? again : x));
+              setStatus(key, "waking");
+              flushAgain.current = true; // the next pass gets it a session right away
+            } else setStatus(key, "notRanked", false, code);
+          } else if (what === "done") setStatus(key, "ranked");
+          else setStatus(key, "notRanked", false, code);
         }
         if (drop) list = list.filter((x) => pendingKey(x) !== key);
         await save();
@@ -1071,9 +1086,18 @@ export function ProfileProvider({ children }: { children: React.ReactNode }) {
           patch({ lastRun: { status: out.flagged ? "flagged" : out.accepted ? "ranked" : "notRanked", newRecord: out.new_record, key } });
           if (out.accepted) void refreshMissions();
         } catch (e) {
-          if (isNetworkError(e)) await queue({ runId: sess.runId, at: sess.at, body }, "queued");
-          else if (e instanceof ApiError && e.status === 425) await queue({ runId: sess.runId, at: sess.at, notBefore: Date.now() + 15_000, body }, "waking");
-          else patch({ lastRun: { status: "notRanked", newRecord: false, key } });
+          const code = e instanceof ApiError ? e.status : 0;
+          const what = finishFailure(code);
+          const entry: PendingRun = { runId: sess.runId, at: sess.at, body };
+          if (what === "retry") await queue(entry, "queued");
+          else if (what === "later") await queue({ ...entry, notBefore: Date.now() + laterDelayMs(code) }, "waking");
+          else if (what === "resession") {
+            // 3.0.1: a lost or refused session no longer loses the run: it is sent again on a fresh one.
+            const again = withoutSession({ ...entry, key }, Date.now());
+            if (again) await queue(again, "waking");
+            else patch({ lastRun: { status: "notRanked", newRecord: false, key, code } });
+          } else if (what === "done") patch({ lastRun: { status: "ranked", newRecord: false, key } });
+          else patch({ lastRun: { status: "notRanked", newRecord: false, key, code } });
         }
       })();
       return { isRecord, completed, unlocked };

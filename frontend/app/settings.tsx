@@ -13,7 +13,7 @@ import { nicknameEditable } from "@/src/age-logic";
 import { ApiError } from "@/src/api";
 import { audio, MUSIC_TRACKS } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
-import { maxRefreshRate } from "@/src/display";
+import { maxRefreshRate, supportsRate } from "@/src/display";
 import { AA_CHOICES, effectiveQuality, FPS_CHOICES, QUALITY_ORDER, type AaPref, type QualityPref } from "@/src/game/quality/profiles";
 import { dateTime, upper, useLang, useT } from "@/src/i18n";
 import { premiumStatus, type PremiumStatus } from "@/src/premium";
@@ -52,10 +52,15 @@ export default function SettingsScreen() {
   const [adBusy, setAdBusy] = useState(false);
   // 3.0.0: fastest refresh rate of this screen (0 = unknown), for the 90 FPS hint.
   const [screenHz, setScreenHz] = useState(0);
+  // 3.0.1: does the screen have a 90 Hz mode (null = unknown)?
+  const [has90, setHas90] = useState<boolean | null>(null);
   useEffect(() => {
     let alive = true;
     void maxRefreshRate().then((hz) => {
       if (alive) setScreenHz(Math.round(hz));
+    });
+    void supportsRate(90).then((ok) => {
+      if (alive) setHas90(ok);
     });
     return () => {
       alive = false;
@@ -291,7 +296,14 @@ export default function SettingsScreen() {
   const recoveryNoted = profile.playerId !== null && profile.recoveryNag.noted === profile.playerId;
   const g = profile.graphics;
   const qualityName = (q: QualityPref) => (q === "auto" ? t("settings.qualityAuto") : t(`settings.quality.${q}`));
-  const aaName = (a: AaPref) => (a === "auto" ? t("settings.qualityAuto") : a === 0 ? t("settings.aaOff") : `${a}x MSAA`);
+  const aaName = (a: AaPref) => (a === "auto" ? t("settings.qualityAuto") : a === "off" ? t("settings.aaOff") : t("settings.aaOn"));
+  const fps90Note =
+    screenHz > 0 && screenHz < 85
+      ? t("settings.fps90Unsupported", { hz: screenHz })
+      : has90 === false
+        ? t("settings.fps90NoMode", { hz: screenHz })
+        : t("settings.fps90Help");
+  const fps90Warn = (screenHz > 0 && screenHz < 85) || has90 === false;
   const priceReady = typeof price === "string";
   const monthlyTitle = priceReady ? t("sub.monthly", { price }) : price === undefined ? t("sub.monthly", { price: t("sub.priceLoading") }) : t("sub.monthlyPlain");
   const subscribeLabel = priceReady ? t("sub.subscribe", { price }) : t("sub.subscribePlain");
@@ -477,18 +489,27 @@ export default function SettingsScreen() {
             ))}
           </View>
           {g.fps === 90 ? (
-            <Text style={[styles.help, screenHz > 0 && screenHz < 85 ? { color: colors.warning } : null]} testID="settings-fps90-help">
-              {screenHz > 0 && screenHz < 85 ? t("settings.fps90Unsupported", { hz: screenHz }) : t("settings.fps90Help")}
+            <Text style={[styles.help, fps90Warn ? { color: colors.warning } : null]} testID="settings-fps90-help">
+              {fps90Note}
             </Text>
           ) : null}
           <View style={styles.divider} />
           <Text style={styles.rowTitle}>{t("settings.aa")}</Text>
           <View style={styles.chips}>
             {AA_CHOICES.map((a) => (
-              <Chip key={String(a)} testID={`settings-aa-${a}`} label={aaName(a)} active={g.aa === a} onPress={() => profile.setGraphics({ aa: a })} />
+              <Chip
+                key={a}
+                testID={`settings-aa-${a}`}
+                label={aaName(a)}
+                active={!g.postUnavailable && g.aa === a}
+                disabled={g.postUnavailable}
+                onPress={() => profile.setGraphics({ aa: a })}
+              />
             ))}
           </View>
-          <Text style={styles.help}>{g.msaaUnsafe ? t("settings.aaUnsafe") : t("settings.aaHelp")}</Text>
+          <Text style={[styles.help, g.postUnavailable ? { color: colors.warning } : null]} testID="settings-aa-help">
+            {g.postUnavailable ? t("settings.aaUnavailable") : t("settings.aaHelp")}
+          </Text>
           <View style={styles.divider} />
           <SwitchRow testID="settings-shadows-switch" title={t("settings.shadows")} help={t("settings.shadowsHelp")} value={g.shadows} onChange={(v) => profile.setGraphics({ shadows: v })} />
           <Text style={styles.help}>{t("settings.graphicsNote")}</Text>
@@ -659,16 +680,21 @@ export default function SettingsScreen() {
   );
 }
 
-function Chip({ label, active, onPress, testID }: { label: string; active: boolean; onPress: () => void; testID: string }) {
+function Chip({ label, active, onPress, testID, disabled = false }: { label: string; active: boolean; onPress: () => void; testID: string; disabled?: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
   return (
     <Pressable
       testID={testID}
       accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={[styles.chip, { backgroundColor: active ? colors.info : colors.surfaceTertiary, borderColor: active ? colors.infoShade : colors.border }]}
+      accessibilityState={{ selected: active, disabled }}
+      onPress={disabled ? undefined : onPress}
+      disabled={disabled}
+      style={[
+        styles.chip,
+        { backgroundColor: active ? colors.info : colors.surfaceTertiary, borderColor: active ? colors.infoShade : colors.border },
+        disabled ? { opacity: 0.45 } : null,
+      ]}
     >
       <Text style={[styles.chipText, { color: active ? colors.onInfo : colors.onSurfaceTertiary }]}>{label}</Text>
     </Pressable>
