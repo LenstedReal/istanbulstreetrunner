@@ -138,11 +138,16 @@ def me_out(doc: dict, *, rank: Optional[int] = None) -> MeOut:
 
 
 # 3.0.0: notices an account can acknowledge once. Unknown ids are refused.
-NOTICE_IDS = frozenset({"contest_cancel_3.0.0"})
+# 3.0.1: accepting the terms of use is one of them; the first acceptance date is kept too.
+TERMS_NOTICE_ID = "terms_2026_12"
+NOTICE_IDS = frozenset({"contest_cancel_3.0.0", TERMS_NOTICE_ID})
 
 
 async def ack_notice(db, doc: dict, notice_id: str) -> list[str]:
-    await db.players.update_one({"_id": doc["_id"]}, {"$addToSet": {"notice_acks": notice_id}})
+    change: dict = {"$addToSet": {"notice_acks": notice_id}}
+    if notice_id == TERMS_NOTICE_ID:
+        change["$min"] = {"terms_accepted_at": now()}  # a repeated call never moves the date
+    await db.players.update_one({"_id": doc["_id"]}, change)
     fresh = await db.players.find_one({"_id": doc["_id"]}, {"notice_acks": 1}) or {}
     return [str(n) for n in fresh.get("notice_acks") or []]
 

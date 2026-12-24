@@ -147,6 +147,15 @@ def test_notice_ack_is_kept_on_the_account(client):
     assert client.get("/api/v2/me", headers=auth(token)).json()["notice_acks"] == ["contest_cancel_3.0.0"]
 
 
+def test_terms_acceptance_is_kept_with_its_first_date(client, raw_db):
+    token, _ = v2_player(client, "Kabul Eden")
+    out = client.post("/api/v2/me/notices/terms_2026_12/ack", headers=auth(token)).json()
+    assert out == {"notice_acks": ["terms_2026_12"]}
+    first = raw_db.players.find_one({"nickname": "Kabul Eden"})["terms_accepted_at"]
+    client.post("/api/v2/me/notices/terms_2026_12/ack", headers=auth(token))  # twice: the first date stays
+    assert raw_db.players.find_one({"nickname": "Kabul Eden"})["terms_accepted_at"] == first
+
+
 def test_run_sent_before_its_session_covers_it_is_refused_without_flag(client, raw_db):
     """3.0.0: a run played while the free server was waking gets its session late. Sent too early it
     gets 425 (nothing stored, nothing flagged); sent once the session covers it, it is ranked."""

@@ -48,8 +48,18 @@ function buildAds(): Ads {
 
   // Personalisation follows the UMP/TCF consent signal the SDK reads itself.
   const request = {};
-  let interstitial = InterstitialAd.createForAdRequest(interstitialId, request);
-  let rewarded = RewardedAd.createForAdRequest(rewardedId, request);
+  // 3.0.1: the last answer of each step, shown in Settings (tap the version 7 times). Never sent anywhere.
+  const diag = { sdk: "not started", consent: "not asked", interstitial: "not requested", rewarded: "not requested" };
+  const errText = (e: any) => `${e?.code ?? ""} ${e?.message ?? String(e)}`.trim();
+  const track = (ad: any, key: "interstitial" | "rewarded") => {
+    ad.addAdEventListener(key === "rewarded" ? RewardedAdEventType.LOADED : AdEventType.LOADED, () => (diag[key] = "loaded"));
+    ad.addAdEventListener(AdEventType.ERROR, (e: any) => (diag[key] = `error: ${errText(e)}`));
+    return ad;
+  };
+  const newInterstitial = () => track(InterstitialAd.createForAdRequest(interstitialId, request), "interstitial");
+  const newRewarded = () => track(RewardedAd.createForAdRequest(rewardedId, request), "rewarded");
+  let interstitial = newInterstitial();
+  let rewarded = newRewarded();
   let initialized = false;
   let initializing: Promise<boolean> | null = null;
   let canRequest = false;
@@ -70,7 +80,8 @@ function buildAds(): Ads {
         tagForChildDirectedTreatment: next === "child",
         // Under the age of consent (GDPR-K): consent is not asked, ads stay non-personalised.
         tagForUnderAgeOfConsent: underAge(),
-        maxAdContentRating: next === "child" ? MaxAdContentRating.G : next === "teen" ? MaxAdContentRating.T : MaxAdContentRating.MA,
+        // 3.0.1: the game is for everyone (3+), so every player only gets ads for general audiences.
+        maxAdContentRating: MaxAdContentRating.G,
       });
     } catch (error) {
       console.warn("[ads] request configuration failed", error);
@@ -80,8 +91,14 @@ function buildAds(): Ads {
   const preload = () => {
     if (!initialized) return;
     try {
-      if (!interstitial.loaded) interstitial.load();
-      if (!rewarded.loaded) rewarded.load();
+      if (!interstitial.loaded) {
+        diag.interstitial = "requested";
+        interstitial.load();
+      }
+      if (!rewarded.loaded) {
+        diag.rewarded = "requested";
+        rewarded.load();
+      }
     } catch {
       /* ignore: next attempt reloads */
     }
@@ -90,6 +107,7 @@ function buildAds(): Ads {
   const readConsent = (info: any) => {
     consentUnavailable = false;
     canRequest = Boolean(info?.canRequestAds);
+    diag.consent = `${info?.status ?? "?"}, can request ads: ${canRequest ? "yes" : "no"}`;
     privacyRequired = info?.privacyOptionsRequirementStatus === AdsConsentPrivacyOptionsRequirementStatus?.REQUIRED;
   };
 
@@ -105,6 +123,7 @@ function buildAds(): Ads {
       }
     } catch (error) {
       console.warn("[ads] consent flow failed", error);
+      const reason = errText(error);
       try {
         const info = await AdsConsent.getConsentInfo();
         readConsent(info);
@@ -115,6 +134,7 @@ function buildAds(): Ads {
         canRequest = false;
         consentUnavailable = true;
       }
+      diag.consent = `error: ${reason} (can request ads: ${canRequest ? "yes" : "no"})`;
     }
   };
 
@@ -131,13 +151,18 @@ function buildAds(): Ads {
       initializing = (async () => {
         try {
           await gatherConsent();
-          if (!canRequest) return false;
+          if (!canRequest) {
+            diag.sdk = "stopped: no permission to request ads";
+            return false;
+          }
           await mobileAds().initialize();
           initialized = true;
+          diag.sdk = "initialized";
           preload();
           return true;
         } catch (error) {
           console.warn("[ads] initialize failed", error);
+          diag.sdk = `error: ${errText(error)}`;
           return false;
         } finally {
           initializing = null;
@@ -151,6 +176,19 @@ function buildAds(): Ads {
     available: true,
     setAudience,
     initialize,
+
+    diagnostics: () =>
+      [
+        `build: ${testMode ? "TEST ads" : "REAL ads"}`,
+        `age group: ${audience ?? "not chosen"}`,
+        `consent: ${diag.consent}`,
+        `AdMob SDK: ${diag.sdk}`,
+        `interstitial: ${diag.interstitial}`,
+        `rewarded: ${diag.rewarded}`,
+      ].join("\n"),
+    async openAdInspector() {
+      await mobileAds().openAdInspector();
+    },
 
     canRequestAds: () => canRequest,
     consentUnavailable: () => consentUnavailable,
@@ -184,7 +222,7 @@ function buildAds(): Ads {
           showing = false;
           timers.forEach(clearTimeout);
           offs.forEach((off) => off());
-          interstitial = InterstitialAd.createForAdRequest(interstitialId, request);
+          interstitial = newInterstitial();
           preload();
           resolve(ok);
         };
@@ -214,7 +252,7 @@ function buildAds(): Ads {
           showing = false;
           timers.forEach(clearTimeout);
           offs.forEach((off) => off());
-          rewarded = RewardedAd.createForAdRequest(rewardedId, request);
+          rewarded = newRewarded();
           preload();
           resolve(ok);
         };
@@ -227,7 +265,10 @@ function buildAds(): Ads {
         timers.push(setTimeout(() => !opened && done(false), LOAD_WAIT_MS));
         timers.push(setTimeout(() => done(earned), OPEN_WATCHDOG_MS));
         if (rewarded.loaded) show();
-        else rewarded.load();
+        else {
+          diag.rewarded = "requested";
+          rewarded.load();
+        }
       });
     },
   };
@@ -318,6 +359,8 @@ function withInMobi(fallback: Ads): Ads {
     canRequestAds: () => fallback.canRequestAds() || inmobiStarted,
     privacyOptionsRequired: () => fallback.privacyOptionsRequired(),
     showPrivacyOptions: () => fallback.showPrivacyOptions(),
+    diagnostics: () => `${fallback.diagnostics?.() ?? ""}\nInMobi SDK: ${inmobiStarted ? "initialized" : "not started"}`,
+    openAdInspector: async () => fallback.openAdInspector?.(),
 
     interstitialReady: () => !showing && (inmobi.ready("interstitial") || fallback.interstitialReady()),
 

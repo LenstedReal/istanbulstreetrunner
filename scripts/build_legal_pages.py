@@ -32,6 +32,7 @@ PAGES = {
     "deletion": "delete-account.html",
 }
 CONTEST_PAGE = "yarisma.html"
+SITE_URL = "https://lenstedreal.github.io/istanbulstreetrunner"
 MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
 LINK = re.compile(r"(https?://[^\s)]+|[\w.+-]+@[\w-]+\.[\w.]+)")
 
@@ -104,6 +105,7 @@ def page(key: str, data: dict) -> str:
 <meta name="robots" content="index,follow">
 <title>{html.escape(title)}</title>
 <style>{STYLE}</style>
+<link rel="canonical" href="{SITE_URL}/{PAGES[key]}">
 </head>
 <body>
 <main>
@@ -111,7 +113,7 @@ def page(key: str, data: dict) -> str:
 <p class="switch"><a href="#tr">Türkçe</a> · <a href="#en">English</a></p>
 {block(doc['tr'], 'tr', doc.get('updated', data['updated']))}
 {block(doc['en'], 'en', doc.get('updated', data['updated']))}
-<footer>{html.escape(data['developer'])} · {linkify(data['contact'])}</footer>
+<footer>© {date.today().year} {html.escape(data['developer'])}. Tüm hakları saklıdır · All rights reserved. · {linkify(data['contact'])}</footer>
 </main>
 </body>
 </html>

@@ -238,7 +238,7 @@ export const reviveCost = (revivesUsed: number) => Math.pow(2, revivesUsed);
 const SESSION_MAX_AGE_MS = 2.5 * 60 * 60 * 1000;
 /** Offline grace for an expired subscription before the phone can re-check it. */
 const AD_FREE_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
-export const APP_VERSION = Constants.expoConfig?.version ?? "3.0.0";
+export const APP_VERSION = Constants.expoConfig?.version ?? "3.0.1";
 /** While the server is unreachable, connecting is tried again this often (the free plan wakes in about a minute). */
 const OFFLINE_RETRY_MS = 30_000;
 

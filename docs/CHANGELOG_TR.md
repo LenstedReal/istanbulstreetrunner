@@ -473,3 +473,12 @@ Sürüm adı 3.0.0 kalır; Play için yalnız sürüm kodu 17 olur. Production A
 - **Skor gönderimi**: sunucu yanıtları ayrıştırılır (`finishFailure`): ağ/5xx yeniden dener, 425 ve 429 bekler, 401/403/404/410 koşuya yeni oturum alır (oturum koşuyu kapsayınca, en çok 2 kez), 409 "sıralamada" sayılır, yalnız 400/422 reddedilir. Reddedilen koşuda sonuç ekranı "(kod N)" gösterir.
 - **Hız ve fizik**: hız artışı basamak yerine yumuşak eğri (ortalama tempo aynı, üst hız 32 m/s = sunucu sınırı); zıplama yüksekliği aynı, yüksek hızda süresi kısalır; satırlar arası en az 0,83 sn koşu payı.
 - **Reklam**: InMobi önce, AdMob yedek akışı korundu; Google'ın izin servisi cevap vermezken InMobi çalışıyorsa `canRequestAds` artık doğru bildirir.
+
+## 28. Sürüm 3.0.1 (18): reklam düzeyi ve güncel metinler
+
+- **Reklam düzeyi**: oyun 3+ olduğu için Google'dan her yaş grubunda yalnızca genel izleyiciye uygun (G) reklam istenir (`src/ads/ads.native.ts`). Önceden 13–17 yaşta T, 18+ yaşta MA isteniyordu. InMobi tarafındaki içerik düzeyi InMobi panelinden ayarlanır.
+- **Koşulların kabulü**: ilk açılışta (güncelleyen oyuncuya da bir kez) "Koşulları kabul ediyorum" ekranı; koşullar ve gizlilik oyunun içinde Türkçe ve İngilizce açılır. Kabul telefonda ve sunucuda tarihiyle tutulur (`POST /api/v2/me/notices/terms_2026_12/ack`, `terms_accepted_at`). Sunucuya ulaşılamazsa oyun açılır, kayıt sonraki açılışta gönderilir. Reklam isteği kabulden önce çıkmaz.
+- **Reklam durumu**: Ayarlar'daki sürüm yazısına 7 kez dokununca izin, SDK ve reklam birimlerinin son yanıtı görünür; hiçbir yere gönderilmez.
+- **Hukuki metinler**: gizlilik, lisans ve hesap silme metinlerinin eski kalan tarihleri düzeltildi; gizlilikte reklam düzeyi, lisanslarda React Native WebView ve model/doku ifadesi güncellendi. Site sayfaları aynı JSON'dan üretildi.
+- **Araç**: `scripts/build_legal_pages.py` artık sitedeki canonical adresini ve telif satırını da yazar.
+- Oynanış ve skor akışı değişmedi. Gerçek cihazda denenmedi.

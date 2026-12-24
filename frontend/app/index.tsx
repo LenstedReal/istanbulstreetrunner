@@ -9,6 +9,7 @@ import { knownAudience, loadAudience, saveAudience, useAudience } from "@/src/ag
 import { contestAllowed } from "@/src/age-logic";
 import { audio } from "@/src/audio";
 import { ChunkyButton } from "@/src/components/ChunkyButton";
+import { useTermsConsent } from "@/src/terms-consent";
 import { AgeGate } from "@/src/components/game/AgeGate";
 import { ContestNotice } from "@/src/components/game/ContestNotice";
 import { GameOverSheet } from "@/src/components/game/GameOverSheet";
@@ -16,6 +17,7 @@ import { Hud } from "@/src/components/game/Hud";
 import { BrandIntro } from "@/src/components/game/BrandIntro";
 import { IntroOverlay } from "@/src/components/game/IntroOverlay";
 import { MainMenu } from "@/src/components/game/MainMenu";
+import { TermsGate } from "@/src/components/game/TermsGate";
 import { ReviveSheet } from "@/src/components/game/ReviveSheet";
 import { Sheet, SheetActions } from "@/src/components/game/Sheet";
 import { Toast } from "@/src/components/game/Toast";
@@ -98,6 +100,7 @@ export default function GameScreen() {
   // The menu (and anything that can start a run or an ad) waits for the age screen.
   const menuReady = introDone && audience !== null;
   // 3.0.0: the one-time "contest cancelled" notice (13+, where the contest was shown).
+  const terms = useTermsConsent(profile.account === "online");
   const contestNotice = useContestNotice(contestAllowed(audience), menuReady && profile.loaded, profile.account);
   const [revives, setRevives] = useState(0);
   const [adBusy, setAdBusy] = useState(false);
@@ -175,10 +178,10 @@ export default function GameScreen() {
   // Ad settings follow the age group; consent (UMP) and the ad SDK start only after the launch
   // screen and the age screen, so no ad request leaves the phone before the age is known.
   useEffect(() => {
-    if (!introDone || audience === null) return;
+    if (!introDone || audience === null || terms.pending) return;
     ads.setAudience(audience);
     void ads.initialize();
-  }, [introDone, audience]);
+  }, [introDone, audience, terms.pending]);
 
   // Audio: load players once, follow settings.
   useEffect(() => {
@@ -737,11 +740,13 @@ export default function GameScreen() {
         </Sheet>
       ) : null}
 
-      {mode === "menu" && menuReady && contestNotice.due && profile.account !== "conflict" && !restoreOpen ? (
+      {mode === "menu" && menuReady && !terms.pending && contestNotice.due && profile.account !== "conflict" && !restoreOpen ? (
         <ContestNotice onAck={contestNotice.acknowledge} />
       ) : null}
 
-      {introDone && audienceState === "unset" ? <AgeGate onDone={(a) => void saveAudience(a)} /> : null}
+      {introDone && terms.due ? <TermsGate onAccept={terms.accept} /> : null}
+
+      {introDone && !terms.pending && audienceState === "unset" ? <AgeGate onDone={(a) => void saveAudience(a)} /> : null}
 
       {/* Launch screen sits on top of everything until the 3D scene is ready (3–7 s). */}
       {!introDone ? (
