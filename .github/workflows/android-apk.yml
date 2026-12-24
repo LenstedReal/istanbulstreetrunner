@@ -15,6 +15,10 @@ on:
         description: "Production build: real AdMob ad units, test mode off (the AAB for Google Play)"
         type: boolean
         default: false
+      inmobi_off:
+        description: "InMobi OFF: AdMob only (while the InMobi account is not approved and serves test ads)"
+        type: boolean
+        default: false
   push:
     branches:
       - "**"
@@ -129,6 +133,7 @@ jobs:
           EXPO_PUBLIC_INMOBI_IN_TEST: ${{ vars.EXPO_PUBLIC_INMOBI_IN_TEST }}
           EXPO_PUBLIC_ADS_TEST_MODE: ${{ vars.EXPO_PUBLIC_ADS_TEST_MODE }}
           PRODUCTION_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.production == true }}
+          INMOBI_OFF: ${{ github.event_name == 'workflow_dispatch' && inputs.inmobi_off == true }}
           IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -146,7 +151,9 @@ jobs:
           printf 'EXPO_PUBLIC_ADMOB_ANDROID_REWARDED=%s\n' "$EXPO_PUBLIC_ADMOB_ANDROID_REWARDED" >> .env.production
           printf 'EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY=%s\n' "$EXPO_PUBLIC_REVENUECAT_ANDROID_API_KEY" >> .env.production
           inmobi=0
-          if [ -n "$EXPO_PUBLIC_INMOBI_ACCOUNT_ID" ] && [ -n "$EXPO_PUBLIC_INMOBI_REWARDED" ] && [ -n "$EXPO_PUBLIC_INMOBI_INTERSTITIAL" ]; then
+          if [ "${INMOBI_OFF:-}" = "true" ]; then
+            echo "::notice::InMobi switched off for this build: AdMob only."
+          elif [ -n "$EXPO_PUBLIC_INMOBI_ACCOUNT_ID" ] && [ -n "$EXPO_PUBLIC_INMOBI_REWARDED" ] && [ -n "$EXPO_PUBLIC_INMOBI_INTERSTITIAL" ]; then
             case "$EXPO_PUBLIC_INMOBI_REWARDED$EXPO_PUBLIC_INMOBI_INTERSTITIAL" in *[!0-9]*) echo "::error::InMobi placement ids must be digits only."; exit 1;; esac
             printf 'EXPO_PUBLIC_INMOBI_ACCOUNT_ID=%s\n' "$EXPO_PUBLIC_INMOBI_ACCOUNT_ID" >> .env.production
             printf 'EXPO_PUBLIC_INMOBI_REWARDED=%s\n' "$EXPO_PUBLIC_INMOBI_REWARDED" >> .env.production
@@ -175,7 +182,7 @@ jobs:
           fi
           echo "interstitial=$EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL" >> "$GITHUB_OUTPUT"
           echo "rewarded=$EXPO_PUBLIC_ADMOB_ANDROID_REWARDED" >> "$GITHUB_OUTPUT"
-          if [ "$production" = "1" ] && [ "$inmobi" != "1" ]; then
+          if [ "$production" = "1" ] && [ "$inmobi" != "1" ] && [ "${INMOBI_OFF:-}" != "true" ]; then
             # 3.0.0 ships with InMobi as the primary network: a Play build without it is a mistake.
             echo "::error::PRODUCTION build without InMobi: set EXPO_PUBLIC_INMOBI_ACCOUNT_ID, EXPO_PUBLIC_INMOBI_REWARDED and EXPO_PUBLIC_INMOBI_INTERSTITIAL (repository variables)."
             exit 1
