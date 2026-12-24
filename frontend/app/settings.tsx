@@ -2,7 +2,7 @@ import Ionicons from "@react-native-vector-icons/ionicons";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, AppState, Linking, Pressable, Share, Switch, Text, TextInput, View } from "react-native";
+import { AppState, Linking, Pressable, Share, Switch, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import type { CustomerInfo } from "react-native-purchases";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -68,17 +68,6 @@ export default function SettingsScreen() {
   }, []);
   const [trackMsg, setTrackMsg] = useState<string | null>(null);
   const changingTrackRef = useRef(false);
-  // 3.0.1: tapping the version 7 times shows what the ad SDK last reported (support and store testing).
-  const versionTaps = useRef(0);
-  const onVersionTap = () => {
-    versionTaps.current += 1;
-    if (versionTaps.current < 7) return;
-    versionTaps.current = 0;
-    Alert.alert("Ad status", ads.diagnostics?.() ?? "No ad SDK in this build", [
-      { text: "Ad Inspector", onPress: () => void ads.openAdInspector?.().catch((e: Error) => Alert.alert("Ad Inspector", e?.message ?? String(e))) },
-      { text: "OK" },
-    ]);
-  };
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -683,7 +672,7 @@ export default function SettingsScreen() {
           <Text style={styles.help}>{t("settings.ctrlNote")}</Text>
         </View>
 
-        <Text style={[styles.help, styles.version]} testID="settings-version" onPress={onVersionTap}>
+        <Text style={[styles.help, styles.version]} testID="settings-version">
           {t("app.name")} · {t("settings.version", { version: APP_VERSION })}
         </Text>
       </KeyboardAwareScrollView>

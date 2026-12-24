@@ -20,10 +20,6 @@ class IsrInMobiModule : Module() {
       }
     }
 
-    Function("status") {
-      InMobiBridge.status()
-    }
-
     Function("isReady") { kind: String ->
       InMobiBridge.isReady(kind)
     }

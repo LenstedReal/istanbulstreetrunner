@@ -24,10 +24,6 @@ export interface Ads {
   showInterstitial: () => Promise<boolean>;
   /** Resolves true if the user earned the reward. */
   showRewarded: () => Promise<boolean>;
-  /** 3.0.1: what consent, the SDK and each AdMob unit last reported (kept in memory only). */
-  diagnostics?: () => string;
-  /** 3.0.1: Google's Ad Inspector; opens only on test devices registered in AdMob. */
-  openAdInspector?: () => Promise<void>;
 }
 
 // Web preview: no ads. Callers treat `available === false` as "skip the ad".

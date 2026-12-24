@@ -10,7 +10,6 @@ interface NativeInMobi {
   isReady(kind: Kind): boolean;
   load(kind: Kind, placementId: string): Promise<boolean>;
   show(kind: Kind): Promise<{ displayed: boolean; rewarded: boolean }>;
-  status?(): string;
 }
 
 let native: NativeInMobi | null = null;
@@ -60,17 +59,6 @@ let ageRestricted = true;
 export const inmobi = {
   /** Module present, ids set, and allowed in this kind of build. */
   configured: Boolean(native) && ALLOWED && /^\S+$/.test(ACCOUNT) && /^\d+$/.test(PLACEMENTS.rewarded) && /^\d+$/.test(PLACEMENTS.interstitial),
-
-  /** 3.0.1: what the InMobi SDK and each placement last answered (shown in Settings, never sent). */
-  status(): string {
-    if (!native) return "InMobi: module missing";
-    if (!inmobi.configured) return "InMobi: off (ids missing or test build)";
-    try {
-      return native.status?.() ?? "InMobi: no status";
-    } catch {
-      return "InMobi: no status";
-    }
-  },
 
   /** Children and teens: InMobi sends no device identifiers (age-restricted mode). */
   setAgeRestricted(restricted: boolean) {

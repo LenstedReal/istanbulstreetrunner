@@ -13,7 +13,6 @@ import com.inmobi.sdk.SdkInitializationListener;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Thin wrapper over the InMobi SDK for two full-screen placements: "rewarded" (revive and
@@ -40,25 +39,8 @@ final class InMobiBridge {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final Map<String, Slot> SLOTS = new HashMap<>();
   private static boolean initialized;
-  /** 3.0.1: the last answer of the SDK and of each placement, for the ad status in Settings. */
-  private static final Map<String, String> STATUS = new ConcurrentHashMap<>();
 
   private InMobiBridge() {}
-
-  static String status() {
-    return "InMobi SDK: " + of("sdk", "not started")
-        + "\nInMobi interstitial: " + of("interstitial", "not requested")
-        + "\nInMobi rewarded: " + of("rewarded", "not requested");
-  }
-
-  private static String of(String key, String none) {
-    String v = STATUS.get(key);
-    return v == null ? none : v;
-  }
-
-  private static void note(String key, String value) {
-    STATUS.put(key, value == null ? "error" : value);
-  }
 
   static void main(Runnable r) {
     if (Looper.myLooper() == Looper.getMainLooper()) r.run();
@@ -88,12 +70,10 @@ final class InMobiBridge {
           @Override
           public void onInitializationComplete(Error error) {
             initialized = error == null;
-            note("sdk", initialized ? "initialized" : "error: " + error.getMessage());
             done.done(initialized);
           }
         });
       } catch (Throwable t) {
-        note("sdk", "error: " + t.getMessage());
         done.done(false);
       }
     });
@@ -129,11 +109,9 @@ final class InMobiBridge {
           return;
         }
         s.onLoad = done;
-        note(kind, "requested");
         s.ad = new InMobiInterstitial(context, placementId, new Listener(kind));
         s.ad.load();
       } catch (Throwable t) {
-        note(kind, "error: " + t.getMessage());
         finishLoad(kind, false);
       }
     });
@@ -190,13 +168,11 @@ final class InMobiBridge {
       } catch (Throwable t) {
         ready = false;
       }
-      note(kind, ready ? "loaded" : "loaded but not ready");
       finishLoad(kind, ready);
     }
 
     @Override
     public void onAdLoadFailed(InMobiInterstitial ad, InMobiAdRequestStatus status) {
-      note(kind, "error: " + (status == null ? "no reason given" : status.getMessage()));
       finishLoad(kind, false);
     }
 
