@@ -478,7 +478,7 @@ Sürüm adı 3.0.0 kalır; Play için yalnız sürüm kodu 17 olur. Production A
 
 - **Reklam düzeyi**: oyun 3+ olduğu için Google'dan her yaş grubunda yalnızca genel izleyiciye uygun (G) reklam istenir (`src/ads/ads.native.ts`). Önceden 13–17 yaşta T, 18+ yaşta MA isteniyordu. InMobi tarafındaki içerik düzeyi InMobi panelinden ayarlanır.
 - **Koşulların kabulü**: ilk açılışta (güncelleyen oyuncuya da bir kez) "Koşulları kabul ediyorum" ekranı; koşullar ve gizlilik oyunun içinde Türkçe ve İngilizce açılır. Kabul telefonda ve sunucuda tarihiyle tutulur (`POST /api/v2/me/notices/terms_2026_12/ack`, `terms_accepted_at`). Sunucuya ulaşılamazsa oyun açılır, kayıt sonraki açılışta gönderilir. Reklam isteği kabulden önce çıkmaz.
-- **Reklam durumu**: Ayarlar'daki sürüm yazısına 7 kez dokununca izin, SDK ve reklam birimlerinin son yanıtı görünür; hiçbir yere gönderilmez.
+- **Reklam durumu**: Ayarlar'daki sürüm yazısına 7 kez dokununca AdMob ve InMobi'nin izin, SDK ve reklam birimi yanıtları (ret sebebiyle) görünür; hiçbir yere gönderilmez.
 - **Hukuki metinler**: gizlilik, lisans ve hesap silme metinlerinin eski kalan tarihleri düzeltildi; gizlilikte reklam düzeyi, lisanslarda React Native WebView ve model/doku ifadesi güncellendi. Site sayfaları aynı JSON'dan üretildi.
 - **Araç**: `scripts/build_legal_pages.py` artık sitedeki canonical adresini ve telif satırını da yazar.
 - Oynanış ve skor akışı değişmedi. Gerçek cihazda denenmedi.

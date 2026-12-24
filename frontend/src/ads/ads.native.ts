@@ -181,10 +181,10 @@ function buildAds(): Ads {
       [
         `build: ${testMode ? "TEST ads" : "REAL ads"}`,
         `age group: ${audience ?? "not chosen"}`,
-        `consent: ${diag.consent}`,
+        `Google consent: ${diag.consent}`,
         `AdMob SDK: ${diag.sdk}`,
-        `interstitial: ${diag.interstitial}`,
-        `rewarded: ${diag.rewarded}`,
+        `AdMob interstitial: ${diag.interstitial}`,
+        `AdMob rewarded: ${diag.rewarded}`,
       ].join("\n"),
     async openAdInspector() {
       await mobileAds().openAdInspector();
@@ -286,7 +286,8 @@ const INMOBI_BACKGROUND_WAIT_MS = 30_000;
  * teens. Without InMobi ids (or in a plain test build) this is exactly the AdMob-only behaviour.
  */
 function withInMobi(fallback: Ads): Ads {
-  if (!inmobi.configured || !fallback.available) return fallback;
+  if (!fallback.available) return fallback;
+  if (!inmobi.configured) return { ...fallback, diagnostics: () => `${fallback.diagnostics?.() ?? ""}\n${inmobi.status()}` };
   let showing = false;
   let inmobiStarted = false;
   const preloadInMobi = () => {
@@ -359,7 +360,7 @@ function withInMobi(fallback: Ads): Ads {
     canRequestAds: () => fallback.canRequestAds() || inmobiStarted,
     privacyOptionsRequired: () => fallback.privacyOptionsRequired(),
     showPrivacyOptions: () => fallback.showPrivacyOptions(),
-    diagnostics: () => `${fallback.diagnostics?.() ?? ""}\nInMobi SDK: ${inmobiStarted ? "initialized" : "not started"}`,
+    diagnostics: () => `${fallback.diagnostics?.() ?? ""}\n${inmobi.status()}`,
     openAdInspector: async () => fallback.openAdInspector?.(),
 
     interstitialReady: () => !showing && (inmobi.ready("interstitial") || fallback.interstitialReady()),
