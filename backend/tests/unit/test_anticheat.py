@@ -69,3 +69,12 @@ def test_too_early_refuses_runs_longer_than_their_session():
     # Expired sessions are left to finish_run's own "expired" handling.
     assert too_early(10**9, RUN_TTL_S + 1) is False
     assert too_early(0, 0) is False
+
+
+def test_a_run_that_is_only_too_old_does_not_count_against_the_player():
+    from app.anticheat import suspicious
+
+    assert suspicious(["expired"]) is False
+    assert suspicious([]) is False
+    assert suspicious(["expired", "score_distance"]) is True
+    assert suspicious(["distance_time"]) is True

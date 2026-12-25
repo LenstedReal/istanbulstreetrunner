@@ -55,6 +55,12 @@ def check_run(report: RunReport, server_elapsed_s: float) -> list[str]:
     return reasons
 
 
+def suspicious(reasons: list[str]) -> bool:
+    """Whether a refused run counts against the player. A run that is only too old (the game was
+    left open for hours, or the phone was offline) is refused, but it is no sign of cheating."""
+    return any(r != "expired" for r in reasons)
+
+
 def too_early(duration_ms: int, server_elapsed_s: float) -> bool:
     """The run is longer than its session has existed (3.0.0).
 
@@ -65,7 +71,7 @@ def too_early(duration_ms: int, server_elapsed_s: float) -> bool:
     Waiting gains a cheater nothing: the other checks are the same afterwards.
     """
     if server_elapsed_s > RUN_TTL_S:
-        return False  # expired runs are handled (and flagged) by finish_run
+        return False  # expired runs are refused by finish_run
     return max(0.0, duration_ms / 1000.0) > server_elapsed_s + CLIENT_TIME_SLACK_S
 
 

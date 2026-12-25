@@ -175,3 +175,18 @@ def test_run_sent_before_its_session_covers_it_is_refused_without_flag(client, r
     ok = client.post(f"/api/v2/runs/{run['run_id']}/finish", json=body, headers=auth(token))
     assert ok.status_code == 200, ok.text
     assert ok.json()["accepted"] is True
+
+
+def test_a_run_left_open_for_hours_is_refused_but_not_suspicious(client, raw_db):
+    """The game left open (or a phone offline) for over three hours: no score, but also no flag, however often."""
+    from .test_v2 import backdate_run
+
+    token, me = v2_player(client, "Uzun Mola")
+    for _ in range(4):
+        run = client.post("/api/v2/runs", json={"client_version": "3.0.1"}, headers=auth(token)).json()
+        backdate_run(raw_db, run["run_id"], 4 * 3600)
+        body = {"score": 300, "coins": 5, "distance": 200, "duration_ms": 20_000, "revives": 0, "stats": {}}
+        out = client.post(f"/api/v2/runs/{run['run_id']}/finish", json=body, headers=auth(token)).json()
+        assert out["accepted"] is False and out["reasons"] == ["expired"]
+    doc = raw_db.players.find_one({"public_id": me["public_id"]})
+    assert doc.get("flags", 0) == 0 and not doc.get("hidden") and doc["high_score"] == 0

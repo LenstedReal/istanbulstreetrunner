@@ -670,7 +670,7 @@ async def finish_run(db, doc: dict, run_id: str, payload: dict, state=None) -> d
         new_record = await record_score(db, doc, report.score, report.coins, report.revives, await contest_accepts_runs(db, state))
         stats = missions.clamp_stats(payload.get("stats"), report.distance)
         await apply_missions(db, player_id, missions.RunStats(distance=report.distance, coins=report.coins, **stats))
-    else:
+    elif anticheat.suspicious(reasons):
         await flag_player(db, doc, reasons)
 
     result = {"accepted": accepted, "flagged": not accepted, "reasons": reasons, "new_record": new_record}
